@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions";
-import { canUseCalendar, canUseInbox, canUsePayments, hasRole } from "@/lib/roles";
+import { canUseCalendar, canUseInbox, canUseOffice, canUsePayments, hasRole } from "@/lib/roles";
 import { paymentLabel, paymentClass } from "@/lib/payments";
 
 export function Chevron({ dir }: { dir: "left" | "right" }) {
@@ -22,8 +22,8 @@ export function Check() {
 
 type Me = { roles?: string[] | null; inbox_access?: boolean | null } | null | undefined;
 
-/** Tabs follow the roles: everyone Board · My seats · Store; Crew/Admin + Calendar; Treasurer/Admin + Payments; Admin/Manager/Crew-with-access + Inbox; Admin + Admin. */
-export function TopNav({ current, me }: { current: "board" | "me" | "store" | "calendar" | "payments" | "inbox" | "admin"; me: Me }) {
+/** Tabs follow the roles: everyone Board · My seats · Store; Crew/Admin + Calendar; Treasurer/Admin + Payments; Admin/Manager/Crew-with-access + Inbox; Admin/Manager + Office; Admin + Admin. */
+export function TopNav({ current, me }: { current: "board" | "me" | "store" | "calendar" | "payments" | "inbox" | "office" | "admin"; me: Me }) {
   const pill = (key: typeof current) => `pill ${current === key ? "active" : ""}`;
   return (
     <nav className="nav" aria-label="Main">
@@ -33,6 +33,7 @@ export function TopNav({ current, me }: { current: "board" | "me" | "store" | "c
       {canUseCalendar(me) && <Link href="/calendar" className={pill("calendar")}>Calendar</Link>}
       {canUsePayments(me) && <Link href="/payments" className={pill("payments")}>Payments</Link>}
       {canUseInbox(me) && <Link href="/inbox" className={pill("inbox")}>Inbox</Link>}
+      {canUseOffice(me) && <Link href="/office" className={pill("office")}>Office</Link>}
       {hasRole(me, "admin") && <Link href="/admin" className={pill("admin")}>Admin</Link>}
       <form action={signOut}><button className="pill" style={{ cursor: "pointer" }}>Log out</button></form>
     </nav>

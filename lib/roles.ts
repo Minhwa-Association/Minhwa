@@ -40,3 +40,13 @@ export function canUsePayments(m: Roled): boolean {
 export function canUseInbox(m: Roled): boolean {
   return hasRole(m, "admin") || hasRole(m, "manager") || (hasRole(m, "crew") && !!m?.inbox_access);
 }
+
+/** The Office tab (member register, and later contacts · records · year plan) is for Admin and Manager. (v20) */
+export function canUseOffice(m: Roled): boolean {
+  return hasRole(m, "admin") || hasRole(m, "manager");
+}
+
+/** A member's identity number (personnummer) can be opened by Admin and Treasurer only — never the Manager. (v20) */
+export function canSeeMemberIds(m: Roled): boolean {
+  return hasRole(m, "admin") || hasRole(m, "treasurer");
+}

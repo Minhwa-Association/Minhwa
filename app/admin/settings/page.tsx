@@ -176,6 +176,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         <div className="card stack" style={{ padding: 18 }}>
           <h2>Members</h2>
+          <div className="muted small">The full register — membership type, period, contact details — is under <a href="/office/members" style={{ textDecoration: "underline" }}>Office → Members</a>. Roles are set here.</div>
           <div className="muted small">Everyone is a member. Tick any extra roles — one person can hold several. Teacher: can be set on a slot · Crew: prepares and runs activities (sees the Calendar) · Treasurer: the Payments tab (bank statement, confirmations) · Manager: the Inbox (messages, mail, tasks) · Admin: this board and settings. &ldquo;Inbox&rdquo; lets a Crew member into the Inbox too.</div>
           {(members ?? []).map((m) => (
             <form key={m.id} action={setRoles} className="memberrow">

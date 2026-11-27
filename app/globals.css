@@ -339,3 +339,26 @@ select.sm, input.sm { min-height: 28px; font-size: 13px; padding: 0 6px; }
   .skel { animation: skel-pulse 1.2s ease-in-out infinite; }
 }
 @keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* Office (v20) — member register, import, periods */
+.orow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--divider); }
+.orow:first-of-type { border-top: 0; }
+.orow .tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.tag.o { margin-left: 0; border: 1px solid var(--line); color: var(--muted); font-weight: 600; }
+.tag.o.good { color: var(--green-text); border-color: var(--green-line); background: var(--green); }
+.tag.o.warn { color: var(--gold-text); border-color: var(--gold-line); background: var(--gold); }
+.tag.o.bad { color: #8a1f24; border-color: var(--red-line); background: var(--red-soft); }
+.ostats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.ostats a { display: block; }
+.ostats .n { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.irow { display: grid; grid-template-columns: 34px minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1.5fr) auto; gap: 6px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--divider); }
+.irow.done { opacity: 0.6; }
+.irow.todo { background: #fff8e6; border-radius: 10px; padding: 10px; border-top: none; }
+.irow input, .irow select { min-height: 36px; padding: 4px 8px; font-size: 14px; }
+.idnum { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 15px; letter-spacing: 0.04em; }
+@media (max-width: 900px) {
+  .orow { grid-template-columns: minmax(0, 1fr) auto; }
+  .orow .mid { grid-column: 1 / -1; order: 3; }
+  .irow { grid-template-columns: 28px minmax(0, 1fr); }
+  .irow > :nth-child(n+3) { grid-column: 2; }
+}
