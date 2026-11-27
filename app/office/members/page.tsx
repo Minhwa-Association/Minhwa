@@ -23,7 +23,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const count = (k: FilterKey) => all.filter((m) => (k === "outside" || k === "all" ? true : m.in_register) && matchesFilter(m, k)).length;
   const shown = all
     .filter((m) => (f === "outside" || f === "all" ? true : m.in_register) && matchesFilter(m, f))
-    .filter((m) => !needle || [m.name, m.email, m.web_email, m.phone].some((v) => (v ?? "").toLowerCase().includes(needle)));
+    .filter((m) => !needle || [m.name, m.full_name, m.email, m.web_email, m.phone].some((v) => (v ?? "").toLowerCase().includes(needle)));
   const href = (k: FilterKey) => `/office/members?f=${k}${needle ? `&q=${encodeURIComponent(needle)}` : ""}`;
 
   return (
@@ -49,7 +49,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               {shown.map((m) => (
                 <Link key={m.id} href={`/office/members/${m.id}`} className="orow">
                   <div>
-                    <div style={{ fontWeight: 600 }}>{m.name}{!m.active ? <span className="muted small"> · inactive</span> : null}{m.left_on ? <span className="muted small"> · left {m.left_on}</span> : null}</div>
+                    <div style={{ fontWeight: 600 }}>{m.full_name ?? m.name}{m.full_name && m.full_name.toLowerCase() !== m.name.toLowerCase() ? <span className="muted small" style={{ fontWeight: 400 }}> · in the app: {m.name}</span> : null}{!m.active ? <span className="muted small"> · inactive</span> : null}{m.left_on ? <span className="muted small"> · left {m.left_on}</span> : null}</div>
                     <div className="muted small">{m.phone ?? "no phone"}{m.logged_in ? "" : " · not logged in yet"}{m.roles?.length ? ` · ${roleLabels(m.roles)}` : ""}{m.board ? " · Board" : ""}</div>
                   </div>
                   <div className="muted small mid">{m.email ?? m.web_email ?? ""}{m.period_end ? <><br />until {m.period_end}</> : null}</div>

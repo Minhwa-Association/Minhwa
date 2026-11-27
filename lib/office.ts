@@ -3,7 +3,7 @@
 export type OfficeMember = {
   id: string; name: string; phone: string | null; email: string | null; roles: string[] | null; active: boolean; logged_in: boolean;
   member_type: "full" | "supporting"; applied_on: string | null; joined_on: string | null; language: string | null; board: boolean;
-  left_on: string | null; web_email: string | null; web_status: string | null; note: string | null; in_register: boolean;
+  left_on: string | null; web_email: string | null; web_status: string | null; note: string | null; in_register: boolean; full_name: string | null;
   period_start: string | null; period_end: string | null;
   period_state: "none" | "expired" | "ending" | "active";
   id_state: "ok" | "none" | "missing" | "century" | "checksum" | "duplicate";

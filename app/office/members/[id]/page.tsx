@@ -52,7 +52,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
   return (
     <main className="page wide">
       <div className="topbar">
-        <div><h1>{m.name}</h1><div className="muted small"><Link href="/office/members">← Members</Link> · {roleLabels(m.roles)}{m.logged_in ? "" : " · not logged in yet"}</div></div>
+        <div><h1>{m.full_name ?? m.name}</h1><div className="muted small"><Link href="/office/members">← Members</Link> · {roleLabels(m.roles)}{m.logged_in ? "" : " · not logged in yet"}</div></div>
         <TopNav current="office" me={me} />
       </div>
       <div className="stack" style={{ gap: 16 }}>
@@ -71,7 +71,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
           {!admin && <div className="muted small">Name, phone and e-mail can be changed by an Admin only.</div>}
           <form action={saveMember} className="cform">
             <input type="hidden" name="member_id" value={m.id} />
-            <label>Name<input name="name" defaultValue={m.name} maxLength={120} required readOnly={!admin} /></label>
+            <label>Name in the app (on the roster)<input name="name" defaultValue={m.name} maxLength={120} required readOnly={!admin} /></label>
             <label>Phone (the login)<input name="phone" defaultValue={m.phone ?? ""} placeholder="070…" inputMode="tel" readOnly={!admin} /></label>
             <label>E-mail<input name="email" type="email" defaultValue={m.email ?? ""} readOnly={!admin} /></label>
             <label>Type<select name="member_type" defaultValue={m.member_type}><option value="full">Full member</option><option value="supporting">Supporting member</option></select></label>

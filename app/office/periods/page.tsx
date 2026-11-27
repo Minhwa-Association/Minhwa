@@ -58,7 +58,7 @@ export default async function PeriodsPage({ searchParams }: { searchParams: Prom
         <div className="card stack" style={{ padding: 18 }}>
           <h2>Paste a list of fee dates</h2>
           <div className="muted small">When the dates were worked out in a sheet: copy its rows (member in the first column, the day the fee was paid in the second — a heading row is fine) and paste them here. You see who each name is before anything is added.</div>
-          <PeriodPaste members={((members ?? []) as OfficeMember[]).map((m) => ({ id: m.id, name: m.name }))} months={fees.membership_months} />
+          <PeriodPaste members={((members ?? []) as OfficeMember[]).map((m) => ({ id: m.id, name: m.full_name && m.full_name.toLowerCase() !== m.name.toLowerCase() ? `${m.full_name} (${m.name})` : m.name }))} months={fees.membership_months} />
         </div>
 
         {error ? <LoadError what="the suggestions" retry="/office/periods" /> : (
@@ -87,7 +87,7 @@ export default async function PeriodsPage({ searchParams }: { searchParams: Prom
             <form key={m.id} action={confirmPeriod} className="taskrow">
               <input type="hidden" name="member_id" value={m.id} /><input type="hidden" name="member_type" value={m.member_type} />
               <div className="grow">
-                <div><Link href={`/office/members/${m.id}`} style={{ fontWeight: 600 }}>{m.name}</Link> <span className="muted small">· {m.member_type}{m.period_end ? ` · last period ended ${m.period_end}` : ""}</span></div>
+                <div><Link href={`/office/members/${m.id}`} style={{ fontWeight: 600 }}>{m.full_name ?? m.name}</Link> <span className="muted small">· {m.member_type}{m.period_end ? ` · last period ended ${m.period_end}` : ""}</span></div>
                 <div className="muted small">{m.joined_on ? `Approved on the website ${m.joined_on}` : "No date from the website"}{m.web_status && m.web_status.toLowerCase() !== "active" ? ` · website status: ${m.web_status}` : ""}</div>
               </div>
               <input type="date" name="starts_on" className="sm" required max={today} aria-label="Fee paid on" style={{ width: "auto" }} />
