@@ -49,7 +49,7 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
   if (!canUsePayments(me)) redirect("/");
   const q = await searchParams;
   const supabase = await createClient();
-  const [{ data: sugg, error }, { data: lines }, { data: sorted }, { data: opts }, { data: cats }, { data: groupRows }, { data: batchRows }] = await Promise.all([
+  const [{ data: sugg, error }, { data: lines }, { data: sorted }, { data: opts }, { data: cats }, { data: groupRows }, { data: batchRows }, { data: balCats }] = await Promise.all([
     supabase.rpc("bank_fee_suggestions"),
     supabase.from("bank_transactions").select("id, booked_on, amount_sek, title, counterparty, message, own_notes, not_fee, category_code")
       .eq("status", "unmatched").gt("amount_sek", 0).order("booked_on", { ascending: false }).order("imported_at", { ascending: false }).limit(300),
@@ -60,6 +60,7 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
     supabase.from("ledger_categories").select("code, name").eq("kind", "income").eq("active", true).neq("code", "membership").order("sort"),
     supabase.rpc("bank_amount_groups"),
     supabase.rpc("bank_batches"),
+    supabase.from("ledger_categories").select("code, name").eq("kind", "balance").eq("active", true).order("sort"),
   ]);
   const S = (sugg ?? []) as Suggestion[];
   const suggested = new Set(S.map((x) => x.tx_id));
@@ -67,6 +68,7 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
   const D = (sorted ?? []) as unknown as Sorted[];
   const M = (opts ?? []) as Option[];
   const C = (cats ?? []) as Category[];
+  const NI = (balCats ?? []) as Category[];   // came in, but is not income: a loan, a transfer, money back
   const G = (groupRows ?? []) as Group[];
   const B = (batchRows ?? []) as Batch[];
   const attachable = S.filter((x) => x.member_id && x.has_manual).length;
@@ -83,6 +85,11 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
               <option value="">{i === 1 ? "— what was it for? —" : "— (no more parts) —"}</option>
               <option value="membership">Membership fee</option>
               {C.map((c) => <option key={c.code} value={`cat:${c.code}`}>{c.name}</option>)}
+              {NI.length > 0 && (
+                <optgroup label="Not income — left out of the Tax check">
+                  {NI.map((c) => <option key={c.code} value={`cat:${c.code}`}>{c.name}</option>)}
+                </optgroup>
+              )}
             </select>
             <select name={`member_${i}`} className="inline" defaultValue="" aria-label={`Part ${i}: member`}>
               <option value="">— member (needed for a fee) —</option>
