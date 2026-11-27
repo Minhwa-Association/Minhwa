@@ -113,3 +113,60 @@ export function parseMembersPaste(text: string): PastedRow[] {
   }
   return rows;
 }
+
+/* ───────── a pasted list of fee dates (v20.1) ───────── */
+
+export type PastedPeriod = { line: number; name: string; date: string | null; fee: number | null; note: string | null; status: string | null };
+export type PeriodPreviewRow = PastedPeriod & {
+  member_id: string | null; member_name: string | null; matches: number; latest_start: string | null; latest_end: string | null;
+};
+
+/** "2026-02-22" · "2026/02/22" · "22/02/2026" · "22.02.2026" → "2026-02-22"; anything else → null. */
+export function toIsoDate(raw: string): string | null {
+  const t = raw.trim();
+  let y: number, m: number, d: number;
+  let x = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t);
+  if (x) { y = +x[1]; m = +x[2]; d = +x[3]; }
+  else if ((x = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(t))) { d = +x[1]; m = +x[2]; y = +x[3]; }
+  else return null;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/**
+ * Read rows copied from a sheet: the first column is the member's name, the second the day the fee was paid.
+ * A heading row (its second cell is not a date) is used to find the optional columns: note (메모 / note),
+ * amount (금액 / amount / fee / kr) and status (상태 / status). Without a heading only name and date are read.
+ * A row without a date is kept (date null) so the preview can say so.
+ */
+export function parsePeriodPaste(text: string): PastedPeriod[] {
+  const lines = text.split(/\r?\n/).map((l) => l.split("\t").map((c) => c.trim())).filter((c) => c.some(Boolean));
+  if (lines.length === 0) return [];
+  let noteCol = -1, feeCol = -1, statusCol = -1, startAt = 0;
+  const head = lines[0];
+  if (head.length >= 2 && head[1] !== "" && !toIsoDate(head[1])) {
+    head.forEach((h, i) => {
+      if (i < 2) return;
+      if (noteCol < 0 && /메모|note|comment/i.test(h)) noteCol = i;
+      else if (feeCol < 0 && /금액|amount|fee|\bkr\b|belopp/i.test(h)) feeCol = i;
+      else if (statusCol < 0 && /상태|status/i.test(h)) statusCol = i;
+    });
+    startAt = 1;
+  }
+  const out: PastedPeriod[] = [];
+  for (let i = startAt; i < lines.length; i++) {
+    const c = lines[i];
+    const name = (c[0] ?? "").replace(/\s+/g, " ").trim();
+    if (!name) continue;
+    const feeRaw = feeCol >= 0 ? (c[feeCol] ?? "").replace(/[^\d]/g, "") : "";
+    out.push({
+      line: i + 1, name, date: toIsoDate(c[1] ?? ""),
+      fee: feeRaw && +feeRaw > 0 && +feeRaw <= 100000 ? +feeRaw : null,
+      note: noteCol >= 0 && c[noteCol] ? c[noteCol].slice(0, 200) : null,
+      status: statusCol >= 0 && c[statusCol] ? c[statusCol].slice(0, 40) : null,
+    });
+  }
+  return out;
+}

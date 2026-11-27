@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient, currentMember } from "@/lib/supabase/server";
 import { canSeeMemberIds, canUseOffice, canUsePayments, hasRole } from "@/lib/roles";
-import { parseMembersPaste } from "@/lib/office";
+import { parseMembersPaste, parsePeriodPaste, type PeriodPreviewRow } from "@/lib/office";
 
 /** Office (v20) — what a person can do on the Office pages. The database checks every right again. */
 
@@ -169,4 +169,43 @@ export async function saveFees(fd: FormData) {
   if (error) go("/office/periods", { error: error.message });
   refresh();
   go("/office/periods", { ok: "fees" });
+}
+
+/* ───────── paste a list of fee dates (v20.1) ───────── */
+
+type MatchRow = { idx: number; member_id: string | null; member_name: string | null; matches: number; latest_start: string | null; latest_end: string | null };
+
+/** Step 1 — read the pasted rows and say who each name is. Writes nothing. Answered straight to the form. */
+export async function previewPeriodPaste(text: string): Promise<{ rows: PeriodPreviewRow[]; error?: string }> {
+  const me = await currentMember();
+  if (!me || !(hasRole(me, "admin") || canUsePayments(me))) return { rows: [], error: "Admin or Treasurer only." };
+  const parsed = parsePeriodPaste(String(text ?? "").slice(0, 200_000));
+  if (parsed.length === 0) return { rows: [], error: "Couldn't find any rows. Copy the rows from the sheet — name in the first column, the day the fee was paid in the second." };
+  if (parsed.length > 500) return { rows: [], error: "Too many rows at once (500 at most)." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("membership_bulk_match", { p_names: parsed.map((r) => r.name) });
+  if (error) return { rows: [], error: error.message };
+  const byIdx = new Map(((data ?? []) as MatchRow[]).map((m) => [m.idx, m]));
+  return {
+    rows: parsed.map((r, i) => {
+      const m = byIdx.get(i + 1);
+      return { ...r, member_id: m?.member_id ?? null, member_name: m?.member_name ?? null, matches: m?.matches ?? 0, latest_start: m?.latest_start ?? null, latest_end: m?.latest_end ?? null };
+    }),
+  };
+}
+
+/** Step 2 — add the rows the person left ticked, after the "Yes, add" press. */
+export async function applyPeriodPaste(rows: { member_id: string; starts_on: string; fee_sek: number | null; note: string | null }[]): Promise<{ added: number; skipped: number; error?: string }> {
+  const me = await currentMember();
+  if (!me || !(hasRole(me, "admin") || canUsePayments(me))) return { added: 0, skipped: 0, error: "Admin or Treasurer only." };
+  const clean = (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && isUuid(String(r.member_id)) && dateOrNull(String(r.starts_on)))
+    .map((r) => ({ member_id: r.member_id, starts_on: r.starts_on, fee_sek: Number.isFinite(r.fee_sek as number) ? String(r.fee_sek) : "", note: (r.note ?? "").slice(0, 200) }));
+  if (clean.length === 0) return { added: 0, skipped: 0, error: "Nothing ticked to add." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("membership_bulk_apply", { p_rows: clean });
+  if (error) return { added: 0, skipped: 0, error: error.message };
+  refresh();
+  const r = (data ?? {}) as { added?: number; skipped?: number };
+  return { added: r.added ?? 0, skipped: r.skipped ?? 0 };
 }

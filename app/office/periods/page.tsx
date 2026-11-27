@@ -7,6 +7,7 @@ import { SubmitButton } from "@/app/SubmitButton";
 import type { OfficeMember, PeriodSuggestion } from "@/lib/office";
 import { OfficeNav } from "../OfficeNav";
 import { confirmPeriod, saveFees } from "../actions";
+import { PeriodPaste } from "./PeriodPaste";
 
 type Q = { error?: string; ok?: string };
 type Fees = { fee_full_sek: number; fee_supporting_sek: number; membership_months: number };
@@ -53,6 +54,12 @@ export default async function PeriodsPage({ searchParams }: { searchParams: Prom
         <OfficeNav current="periods" admin={admin} periods />
         <Notice error={q.error} ok={q.ok} text={okText(q)} />
         {(bankLines ?? 0) === 0 && <div className="notice">No bank lines in the app yet. Paste the Nordea statement under <Link href="/payments" style={{ textDecoration: "underline" }}>Payments</Link> first (from November 2025 until today) — then the fees show up here.</div>}
+
+        <div className="card stack" style={{ padding: 18 }}>
+          <h2>Paste a list of fee dates</h2>
+          <div className="muted small">When the dates were worked out in a sheet: copy its rows (member in the first column, the day the fee was paid in the second — a heading row is fine) and paste them here. You see who each name is before anything is added.</div>
+          <PeriodPaste members={((members ?? []) as OfficeMember[]).map((m) => ({ id: m.id, name: m.name }))} months={fees.membership_months} />
+        </div>
 
         {error ? <LoadError what="the suggestions" retry="/office/periods" /> : (
           <div className="card stack" style={{ padding: 18 }}>
