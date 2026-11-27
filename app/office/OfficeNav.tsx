@@ -1,8 +1,8 @@
 import Link from "next/link";
 
-/** The Office's own row of pills. Import shows for Admin only; Periods for Admin and Treasurer. */
+/** The Office's own row of pills. Import shows for Admin only; Periods for Admin and Treasurer; Income for everyone who reaches the Office. */
 export function OfficeNav({ current, admin, periods, counts }: {
-  current: "overview" | "members" | "import" | "periods";
+  current: "overview" | "members" | "import" | "periods" | "income";
   admin?: boolean; periods?: boolean; counts?: { waiting?: number };
 }) {
   const pill = (key: typeof current) => `pill ${current === key ? "active" : ""}`;
@@ -11,6 +11,7 @@ export function OfficeNav({ current, admin, periods, counts }: {
       <Link href="/office" className={pill("overview")}>Overview</Link>
       <Link href="/office/members" className={pill("members")}>Members</Link>
       {periods && <Link href="/office/periods" className={pill("periods")}>Periods</Link>}
+      <Link href="/office/income" className={pill("income")}>Income</Link>
       {admin && <Link href="/office/import" className={pill("import")}>Import{counts?.waiting ? <span className="count"> {counts.waiting}</span> : null}</Link>}
     </div>
   );
