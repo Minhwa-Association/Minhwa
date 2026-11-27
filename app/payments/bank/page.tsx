@@ -13,7 +13,7 @@ type Suggestion = {
   member_id: string | null; member_name: string | null; reason: "name" | "payer" | "nobody" | "several"; fits: number;
   has_manual: boolean; hint_member_id: string | null; hint_name: string | null;
 };
-type Group = { amount_sek: number; n: number; first_on: string; last_on: string; sample: string | null; suggestion: string | null; why: string };
+type Group = { amount_sek: number; n: number; first_on: string; last_on: string; sample: string | null; suggestion: string | null; why: string; split_amount: number | null; split_why: string | null };
 type Batch = { batch_id: string; n: number; what: string; total_sek: number; made_at: string };
 type Line = { id: string; booked_on: string; amount_sek: number; title: string; counterparty: string | null; message: string | null; own_notes: string | null; not_fee: boolean; category_code: string | null };
 type Part = { id: string; amount_sek: number; kind: string; category_code: string; note: string | null; member: { name: string } | null; category: { name: string } | null };
@@ -152,7 +152,7 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
                 <input type="hidden" name="amount" value={String(Number(g.amount_sek))} />
                 <div className="muted small">{g.n}×</div>
                 <div style={{ minWidth: 0 }}>
-                  <div><b>{kr(g.amount_sek)}</b> <span className="muted small">· {g.why}</span></div>
+                  <div><b>{kr(g.amount_sek)}</b> <span className="muted small">· {g.why}{g.split_why ? ` · or: ${g.split_why}` : ""}</span></div>
                   <div className="muted small">{g.first_on === g.last_on ? g.first_on : `${g.first_on} – ${g.last_on}`}{g.sample ? ` · ${g.sample}${g.n > 3 ? " …" : ""}` : ""}</div>
                 </div>
                 <div className="amt">{kr(Number(g.amount_sek) * g.n)}</div>
@@ -164,6 +164,16 @@ export default async function BankLinesPage({ searchParams }: { searchParams: Pr
                     {C.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                   </select>
                   <SubmitButton className="btn ink sm" pendingText="Sorting…">Sort {g.n === 1 ? "this line" : `these ${g.n} lines`}</SubmitButton>
+                </div>
+                <div className="row small" style={{ gridColumn: "1 / -1", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <label className="row" style={{ gap: 6, margin: 0 }}><input type="checkbox" name="split" value="1" /> Each line is two things: of which</label>
+                  <input name="split_amount" inputMode="decimal" defaultValue={g.split_amount != null ? String(Number(g.split_amount)) : ""} placeholder="kr" aria-label="Split amount" style={{ width: 80, minHeight: 36, padding: "4px 8px", fontSize: 14 }} />
+                  <span>kr was</span>
+                  <select name="split_category" className="inline" defaultValue={g.split_amount != null ? "seat" : ""} aria-label="What the split part was for" style={{ minHeight: 36 }}>
+                    <option value="">— what? —</option>
+                    {C.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                  </select>
+                  <span className="muted">— the rest goes to the category chosen above.</span>
                 </div>
               </form>
             ))}

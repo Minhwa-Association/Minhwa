@@ -113,7 +113,14 @@ export async function sortBulk(fd: FormData) {
   if (!cat) go({ error: "Pick what those lines were for." });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) go({ error: "Give both dates." });
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("bank_sort_bulk", { p_amount: amt, p_from: from, p_to: to, p_category: cat });
+  // optional: every line is two things — "of which N kr was …"
+  const split = fd.get("split") === "1";
+  const splitAmt = split ? amount(s(fd, "split_amount")) : null;
+  const splitCat = split ? s(fd, "split_category") : "";
+  if (split && (splitAmt === null || !splitCat)) go({ error: "For a split, give the amount and what that part was for." });
+  const { data, error } = await supabase.rpc("bank_sort_bulk", {
+    p_amount: amt, p_from: from, p_to: to, p_category: cat, p_split_amount: split ? splitAmt : null, p_split_category: split ? splitCat : null,
+  });
   if (error) go({ error: error.message });
   refresh();
   go({ ok: "bulk", n: (data as { sorted?: number } | null)?.sorted ?? 0 });

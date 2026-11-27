@@ -190,8 +190,10 @@ end $$;
 
 -- ───────────────────────── by amount ─────────────────────────
 -- Unsorted incoming lines that are not fee-like, grouped by amount, with a guess at what they were for.
+drop function if exists bank_amount_groups();
 create or replace function bank_amount_groups()
-returns table (amount_sek numeric, n int, first_on date, last_on date, sample text, suggestion text, why text)
+returns table (amount_sek numeric, n int, first_on date, last_on date, sample text, suggestion text, why text,
+               split_amount numeric, split_why text)
 language sql stable security definer set search_path = public as $$
   with lines as (
     select t.* from bank_transactions t cross join settings s
@@ -215,12 +217,20 @@ language sql stable security definer set search_path = public as $$
               when exists (select 1 from prices a join prices b on a.price + b.price = g.amount_sek)
                 then 'could be two Store items: ' || (select a.name || ' + ' || b.name from prices a join prices b on a.price + b.price = g.amount_sek order by a.price desc limit 1)
               else 'no price like this in the Store'
-         end
+         end,
+         -- another reading: one seat and one Store item in the same payment
+         case when exists (select 1 from prices p, settings st where st.id = 1 and p.price = g.amount_sek - st.seat_price_sek)
+              then (select seat_price_sek::numeric from settings where id = 1) end,
+         (select 'the seat fee + ' || p.name || ' (' || p.price::int || ' kr)' from prices p, settings st
+           where st.id = 1 and p.price = g.amount_sek - st.seat_price_sek)
     from g order by g.n desc, g.amount_sek;
 $$;
 
--- One group, one category. Fee amounts are refused here — they go through Membership fees.
-create or replace function bank_sort_bulk(p_amount numeric, p_from date, p_to date, p_category text) returns jsonb
+-- One group, one category — or two: p_split_amount of every line goes to p_split_category, the rest to p_category
+-- ("250 kr = 100 kr seat fee + 150 kr material"). Fee amounts are refused here — they go through Membership fees.
+drop function if exists bank_sort_bulk(numeric, date, date, text);
+create or replace function bank_sort_bulk(p_amount numeric, p_from date, p_to date, p_category text,
+                                          p_split_amount numeric default null, p_split_category text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   v_batch uuid := gen_random_uuid();
@@ -228,24 +238,32 @@ declare
 begin
   if not can_use_payments() then raise exception 'Treasurer or Admin only'; end if;
   if not exists (select 1 from ledger_categories where code = p_category and kind = 'income' and active) then raise exception 'Unknown income category'; end if;
-  if p_category = 'membership' or exists (select 1 from settings where p_amount in (fee_full_sek, fee_supporting_sek)) then
+  if p_category = 'membership' or p_split_category = 'membership'
+     or exists (select 1 from settings where p_amount in (fee_full_sek, fee_supporting_sek)) then
     raise exception 'Membership fees are confirmed one member at a time, under Membership fees';
   end if;
   if p_from is null or p_to is null or p_from > p_to then raise exception 'Give both dates'; end if;
-  with picked as (
-    select t.id, t.amount_sek from bank_transactions t
-     where t.status = 'unmatched' and t.amount_sek = p_amount and t.payment_id is null
-       and t.booked_on between p_from and p_to
-       and not coalesce(t.own_notes ilike '%member%', false)
-     for update
-  ), ins as (
-    insert into bank_parts (tx_id, amount_sek, kind, category_code, batch_id, created_by)
-    select id, amount_sek, 'category', p_category, v_batch, current_member_id() from picked
-    returning tx_id
-  )
-  update bank_transactions t set status = 'sorted', category_code = null, decided_at = now(), decided_by = current_member_id()
-    from ins where t.id = ins.tx_id;
+  if p_split_amount is not null then
+    if p_split_amount <= 0 or p_split_amount >= p_amount then raise exception 'The split amount must be more than zero and less than the line'; end if;
+    if not exists (select 1 from ledger_categories where code = p_split_category and kind = 'income' and active) then raise exception 'Pick what the split part was for'; end if;
+  end if;
+  create temporary table if not exists _bank_picked (id uuid primary key) on commit drop;
+  truncate _bank_picked;
+  insert into _bank_picked
+  select t.id from bank_transactions t
+   where t.status = 'unmatched' and t.amount_sek = p_amount and t.payment_id is null
+     and t.booked_on between p_from and p_to
+     and not coalesce(t.own_notes ilike '%member%', false)
+     for update;
   get diagnostics v_n = row_count;
+  if p_split_amount is not null then
+    insert into bank_parts (tx_id, amount_sek, kind, category_code, batch_id, created_by)
+    select id, p_split_amount, 'category', p_split_category, v_batch, current_member_id() from _bank_picked;
+  end if;
+  insert into bank_parts (tx_id, amount_sek, kind, category_code, batch_id, created_by)
+  select id, p_amount - coalesce(p_split_amount, 0), 'category', p_category, v_batch, current_member_id() from _bank_picked;
+  update bank_transactions t set status = 'sorted', category_code = null, decided_at = now(), decided_by = current_member_id()
+   where t.id in (select id from _bank_picked);
   return jsonb_build_object('sorted', v_n, 'batch', v_batch);
 end $$;
 
