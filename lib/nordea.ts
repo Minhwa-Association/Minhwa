@@ -16,7 +16,8 @@
  * So matching to a member goes by amount + name + date, and a line is identified by
  * date + amount + text + name + message + its position among identical lines.
  *
- * Rows copied from the web bank (tab-separated, with or without a header) are read too.
+ * Rows copied from the web bank (tab-separated, with or without a header) are read too, and so is a
+ * statement kept in an Excel sheet (.xlsx → lib/xlsx-lite.ts turns it into tab-separated lines first).
  */
 
 export type BankRow = {
@@ -117,7 +118,7 @@ function detectSep(line: string): string | null {
 
 type ColMap = {
   date: number; amount: number;
-  rubrik?: number; namn?: number; details?: number; message?: number; ownNotes?: number;
+  rubrik?: number; namn?: number; details?: number; message?: number; ownNotes?: number; note?: number;
   sender?: number; receiver?: number; balance?: number;
 };
 
@@ -135,6 +136,8 @@ function headerMap(cells: string[]): ColMap | null {
     details: opt(find("ytterligare detaljer", "detaljer", "details")),
     message: opt(find("meddelande", "message", "referens", "ocr")),
     ownNotes: opt(find("egna anteckningar", "anteckning", "notes")),
+    // a "Note" column the treasurer added beside the bank's own columns (a statement kept in a sheet)
+    note: opt(low.findIndex((c) => c === "note" || c === "notering" || c === "kommentar" || c === "comment")),
     sender: opt(find("avsändare", "avsandare", "sender", "från")),
     receiver: opt(find("mottagare", "receiver", "till")),
     balance: opt(find("saldo", "balance")),
@@ -153,7 +156,8 @@ function fromMapped(cells: string[], m: ColMap, raw: string): BankRow | null {
   if (!booked_on || amount === null) return null;
 
   const rubrik = at(m.rubrik), namn = at(m.namn), details = at(m.details), message = at(m.message);
-  const ownNotes = at(m.ownNotes), sender = at(m.sender), receiver = at(m.receiver);
+  const ownNotes = [at(m.ownNotes), m.note !== undefined && m.note !== m.ownNotes ? at(m.note) : ""].filter(Boolean).join(" · ");
+  const sender = at(m.sender), receiver = at(m.receiver);
   const balance = m.balance === undefined ? null : parseAmount(at(m.balance));
 
   let title: string;

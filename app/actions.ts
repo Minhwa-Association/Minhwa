@@ -7,6 +7,7 @@ import { canUseCalendar, canUsePayments, cleanRoles, hasRole } from "@/lib/roles
 import { isValidISODate } from "@/lib/dates";
 import { keyToAudience } from "@/lib/calendar";
 import { decodeStatement, parseNordea } from "@/lib/nordea";
+import { isOldXls, isXlsx, xlsxToStatementText } from "@/lib/xlsx-lite";
 import { MAX_PHOTOS, PHOTO_BUCKET, thumbPath } from "@/lib/store";
 import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -279,12 +280,24 @@ export async function importBank(formData: FormData) {
   let text = String(formData.get("rows") || "");
   const file = formData.get("file");
   if (file && typeof file === "object" && "arrayBuffer" in file && (file as File).size > 0) {
-    text += "\n" + decodeStatement(await (file as File).arrayBuffer());
+    const bytes = new Uint8Array(await (file as File).arrayBuffer());
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+      backWithError("/payments", "A PDF can't be read here. Upload the statement as CSV or as an Excel file (.xlsx).");
+    }
+    if (isOldXls(bytes)) backWithError("/payments", "This is an old Excel file (.xls). Open it and save it as .xlsx or CSV, then upload that.");
+    if (isXlsx(bytes)) {
+      let sheet = "";
+      try { sheet = xlsxToStatementText(bytes); }
+      catch { backWithError("/payments", "Couldn't open that Excel file. Save it as CSV and upload that instead."); }
+      text += "\n" + sheet;
+    } else {
+      text += "\n" + decodeStatement(bytes.buffer as ArrayBuffer);
+    }
   }
   const { rows, skipped } = parseNordea(text);
   if (rows.length === 0) {
     backWithError("/payments", skipped.length
-      ? `Couldn't read those ${skipped.length} line${skipped.length === 1 ? "" : "s"} — paste the rows as Nordea exports them (Bokföringsdag;Belopp;…;Rubrik;Saldo).`
+      ? `Couldn't read those ${skipped.length} line${skipped.length === 1 ? "" : "s"} — the sheet or paste needs a date column (Bokföringsdag or Datum) and an amount column (Belopp), as Nordea exports them.`
       : "Paste the statement lines first.");
   }
   const supabase = await createClient();

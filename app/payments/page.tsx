@@ -147,8 +147,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <div className="muted small">Nordea → the account → Transaktioner → Exportera (CSV), or select the rows in the web bank and copy. Paste everything, header included — lines already added are skipped, money going out is kept aside for the ledger. The bank shows the payer&apos;s name, not the Swish message, so a line is matched by amount, name and date.</div>
           <textarea name="rows" rows={5} placeholder={PLACEHOLDER} spellCheck={false} style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace", fontSize: 13 }} />
           <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <label htmlFor="file" className="muted small" style={{ margin: 0 }}>or the exported file:</label>
-            <input id="file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" style={{ width: "auto", flexGrow: 1 }} />
+            <label htmlFor="file" className="muted small" style={{ margin: 0 }}>or the file — CSV or Excel (.xlsx), not PDF:</label>
+            <input id="file" name="file" type="file" accept=".csv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style={{ width: "auto", flexGrow: 1 }} />
             <button className="btn ink sm" style={{ minHeight: 44 }}>Add lines &amp; match</button>
           </div>
         </form>
