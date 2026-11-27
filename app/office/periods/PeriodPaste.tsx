@@ -43,7 +43,8 @@ export function PeriodPaste({ members, months }: { members: { id: string; name: 
       setError(null);
       setRows(r.rows.map((x) => {
         const row: Row = { ...x, pick: x.member_id ?? "", on: false };
-        row.on = problem(row) === null;
+        // a row the sheet itself marks as unsure starts unticked — the person ticks it when they are sure
+        row.on = problem(row) === null && !(x.status && /확인 필요|check|\?/i.test(x.status));
         return row;
       }));
     });
