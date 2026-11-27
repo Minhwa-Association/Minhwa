@@ -41,7 +41,7 @@ export default async function PeriodsPage({ searchParams }: { searchParams: Prom
   const S = (sugg ?? []) as PeriodSuggestion[];
   const fees = (settings ?? { fee_full_sek: 300, fee_supporting_sek: 120, membership_months: 12 }) as Fees;
   const withSugg = new Set(S.map((x) => x.member_id));
-  const noFee = ((members ?? []) as OfficeMember[]).filter((m) => m.in_register && m.active && !m.left_on && m.period_state !== "active" && m.period_state !== "ending" && !withSugg.has(m.id));
+  const noFee = ((members ?? []) as OfficeMember[]).filter((m) => m.in_register && m.register_status !== "pending" && m.active && !m.left_on && m.period_state !== "active" && m.period_state !== "ending" && !withSugg.has(m.id));
   const today = new Date().toISOString().slice(0, 10);
 
   return (

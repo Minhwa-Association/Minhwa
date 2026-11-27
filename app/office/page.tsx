@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseOffice, canUsePayments, hasRole } from "@/lib/roles";
 import { LoadError, TopNav } from "@/app/components";
-import { idNeedsCheck, type OfficeMember } from "@/lib/office";
+import { idNeedsCheck, isMember, type OfficeMember } from "@/lib/office";
 import { OfficeNav } from "./OfficeNav";
 
 /** Office → Overview: the register in numbers, and the desks still to come. (v20) */
@@ -15,7 +15,8 @@ export default async function OfficePage() {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("office_members");
   const all = ((data ?? []) as OfficeMember[]).filter((m) => m.active && !m.left_on);
-  const reg = all.filter((m) => m.in_register);
+  const reg = all.filter(isMember);
+  const pending = all.filter((m) => m.in_register && m.register_status === "pending").length;
   const n = (f: (m: OfficeMember) => boolean) => reg.filter(f).length;
   const stats: { label: string; value: number; href: string }[] = [
     { label: "Full members", value: n((m) => m.member_type === "full"), href: "/office/members" },
@@ -23,9 +24,10 @@ export default async function OfficePage() {
     { label: "Ending in 30 days", value: n((m) => m.period_state === "ending"), href: "/office/members?f=ending" },
     { label: "Expired", value: n((m) => m.period_state === "expired"), href: "/office/members?f=expired" },
     { label: "No period yet", value: n((m) => m.period_state === "none"), href: "/office/members?f=none" },
+    { label: "Pending applications", value: pending, href: "/office/members?f=pending" },
     { label: "ID needs check", value: n((m) => idNeedsCheck(m.id_state)), href: "/office/members?f=check" },
     { label: "No phone (can't log in)", value: n((m) => !m.phone), href: "/office/members?f=nophone" },
-    { label: "In the app, not in the register", value: all.length - reg.length, href: "/office/members?f=outside" },
+    { label: "In the app, not in the register", value: all.filter((m) => !m.in_register).length, href: "/office/members?f=outside" },
   ];
 
   return (
@@ -39,7 +41,7 @@ export default async function OfficePage() {
         {error ? <LoadError what="the register" retry="/office" /> : (
           <div className="card stack" style={{ padding: 18 }}>
             <h2>Members</h2>
-            {reg.length === 0 && <div className="notice">The register is empty. {admin ? <>Start with <Link href="/office/import" style={{ textDecoration: "underline" }}>Import</Link> — paste the Members List from minhwa.org.</> : "An admin brings the list over from minhwa.org first."}</div>}
+            {reg.length + pending === 0 && <div className="notice">The register is empty. {admin ? <>Start with <Link href="/office/import" style={{ textDecoration: "underline" }}>Import</Link> — paste the Members List from minhwa.org.</> : "An admin brings the list over from minhwa.org first."}</div>}
             <div className="ostats">
               {stats.map((x) => (
                 <Link key={x.label} href={x.href} className="card"><div className="n">{x.value}</div><div className="muted small">{x.label}</div></Link>

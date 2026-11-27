@@ -56,7 +56,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   <div className="tags">
                     {!m.in_register && <span className="tag o">Not in register</span>}
                     {m.member_type === "supporting" && <span className="tag o">Supporting</span>}
-                    {m.in_register && <span className={`tag o ${PERIOD_CLASS[m.period_state]}`}>{PERIOD_LABEL[m.period_state]}</span>}
+                    {m.register_status === "pending" && <span className="tag o warn">Pending</span>}
+                    {m.in_register && m.register_status !== "pending" && <span className={`tag o ${PERIOD_CLASS[m.period_state]}`}>{PERIOD_LABEL[m.period_state]}</span>}
                     {idNeedsCheck(m.id_state) && <span className="tag o warn">{ID_LABEL[m.id_state]}</span>}
                   </div>
                 </Link>

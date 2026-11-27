@@ -60,7 +60,8 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
         <Notice error={q.error} ok={q.ok} text={okText(q)} />
         <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
           {!m.in_register && <span className="tag o">Not in register</span>}
-          <span className="tag o">{m.member_type === "supporting" ? "Supporting member" : "Full member"}</span>
+          {m.register_status === "pending" && <span className="tag o warn">Pending — applied, not a member yet</span>}
+          <span className="tag o">{m.member_type === "supporting" ? "Supporting" : "Full"}{m.register_status === "pending" ? " (applied for)" : " member"}</span>
           <span className={`tag o ${PERIOD_CLASS[m.period_state]}`}>{PERIOD_LABEL[m.period_state]}{m.period_end ? ` · until ${m.period_end}` : ""}</span>
           {idNeedsCheck(m.id_state) && <span className="tag o warn">{ID_LABEL[m.id_state]}</span>}
           {m.web_status && <span className="tag o">Website: {m.web_status}</span>}
@@ -75,6 +76,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             <label>Phone (the login)<input name="phone" defaultValue={m.phone ?? ""} placeholder="070…" inputMode="tel" readOnly={!admin} /></label>
             <label>E-mail<input name="email" type="email" defaultValue={m.email ?? ""} readOnly={!admin} /></label>
             <label>Type<select name="member_type" defaultValue={m.member_type}><option value="full">Full member</option><option value="supporting">Supporting member</option></select></label>
+            <label>Status<select name="status" defaultValue={m.register_status}><option value="member">Member</option><option value="pending">Pending — applied, not a member yet</option></select></label>
             <label>Language<select name="language" defaultValue={m.language ?? ""}><option value="">—</option><option value="sv">Svenska</option><option value="en">English</option><option value="ko">한국어</option></select></label>
             <label>Joined<input type="date" name="joined_on" defaultValue={m.joined_on ?? ""} /></label>
             <label>Left<input type="date" name="left_on" defaultValue={m.left_on ?? ""} /></label>

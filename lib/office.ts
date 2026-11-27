@@ -3,7 +3,7 @@
 export type OfficeMember = {
   id: string; name: string; phone: string | null; email: string | null; roles: string[] | null; active: boolean; logged_in: boolean;
   member_type: "full" | "supporting"; applied_on: string | null; joined_on: string | null; language: string | null; board: boolean;
-  left_on: string | null; web_email: string | null; web_status: string | null; note: string | null; in_register: boolean; full_name: string | null;
+  left_on: string | null; web_email: string | null; web_status: string | null; note: string | null; in_register: boolean; full_name: string | null; register_status: "member" | "pending";
   period_start: string | null; period_end: string | null;
   period_state: "none" | "expired" | "ending" | "active";
   id_state: "ok" | "none" | "missing" | "century" | "checksum" | "duplicate";
@@ -37,17 +37,21 @@ export const FLAG_LABEL: Record<string, string> = {
 
 export const FILTERS = [
   { key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "ending", label: "Ending soon" }, { key: "expired", label: "Expired" },
-  { key: "none", label: "No period" }, { key: "supporting", label: "Supporting" }, { key: "check", label: "Needs check" },
+  { key: "none", label: "No period" }, { key: "pending", label: "Pending" }, { key: "supporting", label: "Supporting" }, { key: "check", label: "Needs check" },
   { key: "nophone", label: "No phone" }, { key: "outside", label: "Not in register" },
 ] as const;
 export type FilterKey = (typeof FILTERS)[number]["key"];
 
+/** In the register as a member — not a pending application. */
+export const isMember = (m: OfficeMember) => m.in_register && m.register_status !== "pending";
+
 export function matchesFilter(m: OfficeMember, f: FilterKey): boolean {
   switch (f) {
-    case "active": return m.period_state === "active";
-    case "ending": return m.period_state === "ending";
-    case "expired": return m.period_state === "expired";
-    case "none": return m.period_state === "none";
+    case "active": return isMember(m) && m.period_state === "active";
+    case "ending": return isMember(m) && m.period_state === "ending";
+    case "expired": return isMember(m) && m.period_state === "expired";
+    case "none": return isMember(m) && m.period_state === "none";
+    case "pending": return m.register_status === "pending";
     case "supporting": return m.member_type === "supporting";
     case "check": return idNeedsCheck(m.id_state);
     case "nophone": return !m.phone;

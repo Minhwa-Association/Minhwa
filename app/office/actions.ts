@@ -91,6 +91,7 @@ export async function saveMember(fd: FormData) {
     p_member: id, p_name: s(fd, "name"), p_phone: s(fd, "phone"), p_email: s(fd, "email"),
     p_type: s(fd, "member_type") === "supporting" ? "supporting" : "full", p_language: s(fd, "language"),
     p_board: fd.get("board") === "1", p_joined_on: dateOrNull(s(fd, "joined_on")), p_left_on: dateOrNull(s(fd, "left_on")), p_note: s(fd, "note").slice(0, 1000),
+    p_status: s(fd, "status") === "pending" ? "pending" : "member",
   });
   if (error) go(`/office/members/${id}`, { error: error.message });
   refresh(); revalidatePath(`/office/members/${id}`);
