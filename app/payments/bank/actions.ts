@@ -93,3 +93,37 @@ export async function unsortLine(fd: FormData) {
   refresh();
   go({ ok: "unsorted" });
 }
+
+/** Every fee line whose name fits a member with a period entered by hand for that very day → attached in one go. */
+export async function attachManualFees() {
+  await treasurer();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("bank_fees_attach_manual");
+  if (error) go({ error: error.message });
+  refresh();
+  go({ ok: "attached", n: (data as { attached?: number } | null)?.attached ?? 0 });
+}
+
+/** One amount, one category: all unsorted incoming lines of that amount between two dates. Undone as one batch. */
+export async function sortBulk(fd: FormData) {
+  await treasurer();
+  const amt = amount(s(fd, "amount"));
+  const from = s(fd, "from"), to = s(fd, "to"), cat = s(fd, "category");
+  if (amt === null) go({ error: "The amount is missing." });
+  if (!cat) go({ error: "Pick what those lines were for." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) go({ error: "Give both dates." });
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("bank_sort_bulk", { p_amount: amt, p_from: from, p_to: to, p_category: cat });
+  if (error) go({ error: error.message });
+  refresh();
+  go({ ok: "bulk", n: (data as { sorted?: number } | null)?.sorted ?? 0 });
+}
+
+export async function unsortBatch(fd: FormData) {
+  await treasurer();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("bank_unsort_batch", { p_batch: s(fd, "batch_id") });
+  if (error) go({ error: error.message });
+  refresh();
+  go({ ok: "batch_undone", n: (data as number | null) ?? 0 });
+}
