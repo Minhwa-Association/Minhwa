@@ -8,6 +8,7 @@
 --   member payments confirmed in the app · bank lines sorted into parts · bank lines given one category · hand entries.
 -- Categories of kind 'balance' (a loan, a transfer between own accounts, money back) are returned too, marked,
 -- so the page can show them apart from income. Admin, Manager and Treasurer may read.
+-- A monthly pass counts as a seat fee on this page (the Tax check still lists passes on their own line).
 
 create or replace function office_can_see_income() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -17,8 +18,12 @@ $$;
 create or replace function office_income_src()
 returns table (booked_on date, code text, amount_sek numeric, source text, who text, note text)
 language sql stable security definer set search_path = public as $$
-  select p.confirmed_at::date, payment_category(p.kind::text), (p.amount_sek + coalesce(p.credit_sek, 0))::numeric, 'app'::text,
-         m.name, p.note
+  -- a monthly pass is a kind of seat fee: shown under Seat fee here (the line keeps "Monthly pass" in its note)
+  select x.booked_on, case when x.code = 'pass' then 'seat' else x.code end, x.amount_sek, x.source, x.who,
+         case when x.code = 'pass' then concat_ws(' · ', 'Monthly pass', nullif(x.note, '')) else x.note end
+    from (
+  select p.confirmed_at::date as booked_on, payment_category(p.kind::text) as code, (p.amount_sek + coalesce(p.credit_sek, 0))::numeric as amount_sek, 'app'::text as source,
+         m.name as who, p.note as note
     from payments p left join members m on m.id = p.member_id
    where p.status = 'confirmed' and p.confirmed_at is not null
   union all
@@ -32,6 +37,7 @@ language sql stable security definer set search_path = public as $$
   union all
   select e.booked_on, e.category_code, e.amount_sek, 'entry', null, e.note
     from tax_income_entries e
+    ) x
 $$;
 revoke all on function office_income_src() from public, anon, authenticated;
 
