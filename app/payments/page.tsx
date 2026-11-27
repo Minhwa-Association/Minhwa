@@ -136,6 +136,11 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <Link href="/payments/tax" className="btn line sm">Open Tax check</Link>
         </div>
 
+        <div className="card row between" style={{ padding: "12px 16px", flexWrap: "wrap", gap: 8 }}>
+          <div className="small"><b>Bank lines</b><span className="muted"> · membership fees, and payments that covered several things — sorted once for the books and the member register</span></div>
+          <Link href="/payments/bank" className="btn line sm">Open Bank lines</Link>
+        </div>
+
         {/* 1. paste */}
         <form action={importBank} className="card stack" style={{ padding: 18 }}>
           <h2>Paste the Nordea statement</h2>
