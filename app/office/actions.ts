@@ -25,7 +25,7 @@ function go(path: string, q: Record<string, string | number | null | undefined>)
   redirect(qs ? `${path}?${qs}` : path);
 }
 function refresh() {
-  for (const p of ["/office", "/office/members", "/office/import", "/office/periods"]) revalidatePath(p);
+  for (const p of ["/office", "/office/members", "/office/import", "/office/periods", "/office/applications"]) revalidatePath(p);
 }
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
@@ -209,4 +209,61 @@ export async function applyPeriodPaste(rows: { member_id: string; starts_on: str
   refresh();
   const r = (data ?? {}) as { added?: number; skipped?: number };
   return { added: r.added ?? 0, skipped: r.skipped ?? 0 };
+}
+
+/* ───────── applications from the app (v23) ───────── */
+
+/** Tell the applicant the door is open. A mail that fails never undoes the decision. */
+async function mailWelcome(to: string | null | undefined, name: string | null | undefined) {
+  if (!to) return false;
+  try {
+    const { sendMail } = await import("@/lib/mail/resend");
+    await sendMail({
+      to,
+      subject: "Welcome to the Minhwa Association",
+      text: `Hi ${name ?? ""},\n\nYour membership application has been approved. You can now log in at https://app.minhwa.org with your mobile number.\n\nMinhwa Association`,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function approveApplication(fd: FormData) {
+  await officeUser();
+  const member = s(fd, "member_id");
+  if (!isUuid(member)) go("/office/applications", { error: "That application is not there." });
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("office_application_approve", { p_member: member });
+  if (error) go("/office/applications", { error: error.message });
+  const r = (data ?? {}) as { name?: string; email?: string };
+  const mailed = await mailWelcome(r.email, r.name);
+  refresh();
+  go("/office/applications", { ok: mailed ? "approved_mailed" : "approved" });
+}
+
+export async function declineApplication(fd: FormData) {
+  await officeUser();
+  const member = s(fd, "member_id");
+  if (!isUuid(member)) go("/office/applications", { error: "That application is not there." });
+  if (s(fd, "confirm") !== "yes") go("/office/applications", { decline: member });
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("office_application_decline", { p_member: member });
+  if (error) go("/office/applications", { error: error.message });
+  refresh();
+  go("/office/applications", { ok: "declined" });
+}
+
+export async function linkApplication(fd: FormData) {
+  await officeUser();
+  const member = s(fd, "member_id");
+  const target = s(fd, "target_id");
+  if (!isUuid(member) || !isUuid(target)) go("/office/applications", { error: "Choose the member in the register to link to." });
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("office_application_link", { p_member: member, p_target: target });
+  if (error) go("/office/applications", { error: error.message });
+  const r = (data ?? {}) as { name?: string; email?: string };
+  const mailed = await mailWelcome(r.email, r.name);
+  refresh();
+  go("/office/applications", { ok: mailed ? "linked_mailed" : "linked" });
 }

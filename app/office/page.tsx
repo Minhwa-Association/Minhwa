@@ -13,12 +13,14 @@ export default async function OfficePage() {
   if (!canUseOffice(me)) redirect("/");
   const admin = hasRole(me, "admin");
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("office_members");
+  const [{ data, error }, { data: apps }] = await Promise.all([supabase.rpc("office_members"), supabase.rpc("office_applications")]);
+  const waitingApps = ((apps ?? []) as { status: string }[]).filter((a) => a.status === "waiting").length;
   const all = ((data ?? []) as OfficeMember[]).filter((m) => m.active && !m.left_on);
   const reg = all.filter(isMember);
   const pending = all.filter((m) => m.in_register && m.register_status === "pending").length;
   const n = (f: (m: OfficeMember) => boolean) => reg.filter(f).length;
   const stats: { label: string; value: number; href: string }[] = [
+    { label: "Applications waiting for a yes", value: waitingApps, href: "/office/applications" },
     { label: "Full members", value: n((m) => m.member_type === "full"), href: "/office/members" },
     { label: "Supporting", value: n((m) => m.member_type === "supporting"), href: "/office/members?f=supporting" },
     { label: "Ending in 30 days", value: n((m) => m.period_state === "ending"), href: "/office/members?f=ending" },

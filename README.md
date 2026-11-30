@@ -110,6 +110,15 @@ One period for everyone: from `pass_start_day` (1 → calendar months) to the da
 
 A covered seat has `bookings.pass_id` and **no payment** (`payment_id` null) — shown as "Pass". `seat_create` asks `pass_covers()` first; `my_pass_cover(date)` tells the page what a booking would cost (`pass` · `week_used` · `cap` · `unpaid` · `none`). When a pass starts working, unpaid seats already booked in its period move onto it (`pass_absorb`, their 100 kr payments are cancelled). `cancel_pass`: the member only before paying; the treasurer (Payments → Passes) cancels an unpaid/claimed pass — **every seat on it goes back to 100 kr** — or refunds a paid one — **seats from today on** go back to 100 kr (send the money back with Swish). Free cancellation until the day before applies to pass seats too; a cancelled seat gives the week's count back.
 
+## Join — become a member in the app (v23)
+Run `sql/migration_v23_join.sql` **before** deploying this version. Everyone still starts with their mobile number and a code.
+- A number the register knows logs in as before. A number it does not know gets `members.access = 'applicant'` and lands on **/join** — every other page sends an applicant there (`currentMember()`), and in the database an applicant is nobody (`current_member_id()` is null): no booking, no roster, no store.
+- **/join** is one form: *I am new* (name, e-mail, personnummer, Full / Supporting, optional message → `join_apply`) or *Already a member* (name, e-mail, optional message → `join_existing`, no fee). Only Swedish numbers (+46) can register. Then one page: the fee by Swish (message `Membership <name>`) and "waiting for the board".
+- **Office → Applications** (Admin and Manager): *Approve* opens the app (`office_application_approve`, a welcome mail goes out when Resend is set up); *Decline* keeps them out and removes the identity number; *Link to this member* moves the applicant's phone and login onto a member in the register who has never logged in (`office_application_link`) — for members who were in the register without a phone number.
+- The fee is not a payment in the app yet: the treasurer finds the Swish on the statement and adds the period under Office → Periods, which lifts "Pending". Nothing locks an approved member who has not paid.
+- Supporting members cannot book or queue for a seat (trigger on `bookings` and `waitlist`).
+- The website's "become a member" button should point to `https://app.minhwa.org` — one way in.
+
 ## Next modules (same database)
 - Ledger: categories for every bank line (the `ledger_categories` table is the start), month close, SIE export, advance payments (paid orders not yet handed out).
 - Secretary: association mailbox, notices, financial report to members.

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -25,15 +26,27 @@ export async function createClient() {
   );
 }
 
-/** Current user + their members row, or null when logged out. */
-export async function currentMember() {
+/**
+ * Current user + their members row, or null when logged out.
+ *
+ * v23: a number the register did not know is an applicant until the office lets them in. Every page of the app
+ * sends an applicant to /join; only /join itself asks for the row with { applicant: true }.
+ */
+export async function currentMember(opts?: { applicant?: boolean }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
-  const { data: member } = await supabase
+  const first = await supabase
     .from("members")
-    .select("id, name, phone, roles, active, inbox_access")
+    .select("id, name, phone, roles, active, inbox_access, access")
     .eq("auth_id", user.id)
     .single();
+  let member: { id: string; name: string; phone: string | null; roles: string[] | null; active: boolean; inbox_access: boolean | null; access?: string } | null = first.data;
+  if (first.error && !member) {
+    // before migration v23 has been run there is no access column — read the row the old way
+    const old = await supabase.from("members").select("id, name, phone, roles, active, inbox_access").eq("auth_id", user.id).single();
+    member = old.data;
+  }
+  if (member && member.access === "applicant" && !opts?.applicant) redirect("/join");
   return member;
 }
