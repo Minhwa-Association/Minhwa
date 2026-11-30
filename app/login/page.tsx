@@ -39,7 +39,7 @@ export default function LoginPage() {
     <main className="page">
       <div style={{ padding: "48px 0 24px" }}>
         <h1>Minhwa Association</h1>
-        <p className="muted" style={{ margin: "6px 0 0" }}>Seat booking</p>
+        <p className="muted" style={{ margin: "6px 0 0" }}>Log in or become a member</p>
       </div>
 
       {step === "phone" ? (
@@ -52,6 +52,10 @@ export default function LoginPage() {
           <p className="muted small" style={{ margin: 0 }}>We text you a 6-digit code. No password needed.</p>
           {error && <div className="notice err">{error}</div>}
           <button className="btn ink" disabled={busy}>{busy ? "Sending…" : "Send code"}</button>
+          <div className="card" style={{ marginTop: 8 }}>
+            <div className="bold">New here?</div>
+            <div className="muted small">Start the same way. Enter your Swedish mobile number and we take you to the membership form.</div>
+          </div>
         </form>
       ) : (
         <form onSubmit={verify} className="stack">
@@ -61,7 +65,7 @@ export default function LoginPage() {
               value={code} onChange={(e) => setCode(e.target.value)} required autoFocus />
           </div>
           {error && <div className="notice err">{error}</div>}
-          <button className="btn ink" disabled={busy}>{busy ? "Checking…" : "Log in"}</button>
+          <button className="btn ink" disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
           <button type="button" className="btn quiet" onClick={() => { setStep("phone"); setCode(""); }}>Use another number</button>
         </form>
       )}
