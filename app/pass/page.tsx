@@ -23,8 +23,12 @@ export default async function PassPage({ searchParams }: { searchParams: Promise
   ]);
   const offers = (offerRows ?? []) as PassOffer[];
   const mine = (passRows ?? []) as PassRow[];
-  const open = offers.filter((o) => o.open);
-  const chosen = (isValidISODate(period) && offers.find((o) => o.period_start === period)) || open[0] || offers[0] || null;
+  // the period running today stops selling once the next one is on sale (its last week) — hide it unless I have that pass
+  const soldOut = (o: PassOffer) => !o.open && o.period_start <= today;
+  const ending = offers.find(soldOut) ?? null;
+  const shown = offers.filter((o) => !soldOut(o) || mine.some((p) => p.period_start === o.period_start));
+  const open = shown.filter((o) => o.open);
+  const chosen = (isValidISODate(period) && shown.find((o) => o.period_start === period)) || open[0] || shown[0] || null;
   const have = chosen ? mine.find((p) => p.period_start === chosen.period_start) ?? null : null;
   const crewUntil = (myRow as { crew_rate_until: string | null } | null)?.crew_rate_until ?? null;
   const crewOk = !!crewUntil && crewUntil >= today;
@@ -49,9 +53,9 @@ export default async function PassPage({ searchParams }: { searchParams: Promise
 
         {!chosen && <div className="notice">Monthly passes are not open yet.</div>}
 
-        {offers.length > 1 && (
+        {shown.length > 1 && (
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-            {offers.map((o) => (
+            {shown.map((o) => (
               <Link key={o.period_start} href={`/pass?period=${o.period_start}`} className={`pill ${chosen?.period_start === o.period_start ? "active" : ""}`}>
                 {periodName(o.period_start, o.period_end)}
               </Link>
@@ -62,8 +66,12 @@ export default async function PassPage({ searchParams }: { searchParams: Promise
         {chosen && (
           <div className="card stack" style={{ gap: 6, padding: "14px 18px" }}>
             <div className="kv"><span className="k">Period</span><span className="v">{periodLabel(chosen.period_start, chosen.period_end)}</span></div>
-            {!chosen.open && <div className="small" style={{ color: "var(--gold-text)" }}>Opens for buying on {shortDay(chosen.buy_from)}.</div>}
+            {!chosen.open && !soldOut(chosen) && <div className="small" style={{ color: "var(--gold-text)" }}>Opens for buying on {shortDay(chosen.buy_from)}.</div>}
           </div>
+        )}
+
+        {ending && chosen && chosen.period_start > today && !have && (
+          <div className="notice">{periodName(ending.period_start, ending.period_end)} passes are no longer sold in the last week of the month. This pass starts on {shortDay(chosen.period_start)}.</div>
         )}
 
         {have && !canChange && (
