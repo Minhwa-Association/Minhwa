@@ -3,7 +3,7 @@ import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseInbox, hasRole } from "@/lib/roles";
 import { Notice, TopNav } from "@/app/components";
 import { SubmitButton } from "@/app/SubmitButton";
-import { igConfigured } from "@/lib/comms/instagram";
+import { connectionStatus, igConfigured, loginConfigured } from "@/lib/comms/instagram";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
 import { deleteTemplate, saveInboxSettings, saveTemplate, subscribeInstagram } from "../actions";
@@ -13,6 +13,8 @@ type Q = { error?: string; ok?: string };
 function okText(q: Q): string | undefined {
   switch (q.ok) {
     case "subscribed": return "Meta will now send Instagram DMs here. Send a test DM to check.";
+    case "ig_connected": return "Instagram is connected and Meta will send DMs here. Send a new test DM to check.";
+    case "ig_connected_nosub": return "Instagram is connected. Now press Turn on message delivery.";
     case "saved": return "Saved.";
     case "removed": return "Removed.";
     case "settings": return "Settings saved.";
@@ -33,6 +35,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
     supabase.from("comms_threads").select("id", { count: "exact", head: true }).gt("unread", 0),
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
   ]);
+  const igConn = await connectionStatus();
   const T = (templates ?? []) as TemplateRow[];
   const canEdit = hasRole(me, "admin") || hasRole(me, "manager");
   const exp = settings?.ig_token_expires_at as string | null | undefined;
@@ -96,6 +99,12 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
             <div>{igConfigured() ? <span className="tag" style={{ background: "var(--green)" }}>configured</span> : <span className="tag">not configured — IG_ACCESS_TOKEN / IG_USER_ID missing in Vercel</span>}
               {daysLeft !== null && <span className={`small ${daysLeft <= 7 ? "err-text" : "muted"}`}> · token {daysLeft < 0 ? `expired ${-daysLeft} d ago` : `${daysLeft} d left`}</span>}
               <div className="muted small">Webhook URL for Meta: <span className="mono">{appUrl}/api/inbound/instagram</span> · field <span className="mono">messages</span></div>
+              {canEdit && loginConfigured() && (
+                <div style={{ marginTop: 6 }}>
+                  <a className="btn line sm" href="/api/instagram/connect">Connect with Facebook</a>
+                  <span className="muted small"> {igConn ? `Connected${igConn.username ? ` as @${igConn.username}` : ""} on ${igConn.connected_at.slice(0, 10)}. ` : ""}Log in with Facebook and select the Instagram account and its Facebook Page. Meta needs both to deliver DMs.</span>
+                </div>
+              )}
               {igConfigured() && canEdit && (
                 <form action={subscribeInstagram} style={{ marginTop: 6 }}>
                   <SubmitButton className="btn line sm" pendingText="Asking Meta…">Turn on message delivery</SubmitButton>
