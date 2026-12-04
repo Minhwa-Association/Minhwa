@@ -4,13 +4,13 @@ import { SubmitButton } from "@/app/SubmitButton";
 import type { TemplateRow } from "@/lib/comms/types";
 
 /**
- * The reply box: a textarea and three buttons — Draft (the AI writes or polishes, in the language they wrote),
+ * The reply box: a textarea and three buttons — Draft (the AI writes or polishes; language Auto follows them, or pick English / Swedish / Korean),
  * Send, Done. Quick replies are folded under "Quick replies". Nothing is sent until a person presses Send.
  */
 export function ReplyBox({ sendAction, doneAction, draft, threadId, templates, hidden, canSend, cannotSendText }: {
   sendAction: (fd: FormData) => void | Promise<void>;
   doneAction: (fd: FormData) => void | Promise<void>;
-  draft: (threadId: string, typed: string) => Promise<{ text?: string; error?: string }>;
+  draft: (threadId: string, typed: string, lang?: string) => Promise<{ text?: string; error?: string }>;
   threadId: string;
   templates: TemplateRow[];
   hidden: Record<string, string>;
@@ -18,11 +18,12 @@ export function ReplyBox({ sendAction, doneAction, draft, threadId, templates, h
   cannotSendText?: string;
 }) {
   const [text, setText] = useState("");
+  const [lang, setLang] = useState("auto");
   const [note, setNote] = useState<string | null>(null);
   const [drafting, startDraft] = useTransition();
   const onDraft = () => startDraft(async () => {
     setNote(null);
-    const r = await draft(threadId, text);
+    const r = await draft(threadId, text, lang);
     if (r.text) { setText(r.text); setNote("Draft ready — read it, change what you like, then Send."); }
     else setNote(r.error ?? "Could not write a draft.");
   });
@@ -33,6 +34,12 @@ export function ReplyBox({ sendAction, doneAction, draft, threadId, templates, h
       <textarea name="text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write in English or Korean — or press Draft" maxLength={1000} className="grow" aria-label="Reply" />
       <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" className="btn line" onClick={onDraft} disabled={drafting} aria-busy={drafting}>{drafting ? "Writing…" : "Draft"}</button>
+        <select value={lang} onChange={(e) => setLang(e.target.value)} className="sm" aria-label="Draft language" title="Language of the draft">
+          <option value="auto">Auto</option>
+          <option value="en">English</option>
+          <option value="sv">Svenska</option>
+          <option value="ko">한국어</option>
+        </select>
         {canSend ? <SubmitButton className="btn" pendingText="Sending…">Send</SubmitButton> : <button type="button" className="btn" disabled title={cannotSendText}>Send</button>}
         <button type="submit" formAction={doneAction} name="status" value="done" className="btn line" formNoValidate>Done</button>
         <span className="muted small" style={{ marginLeft: "auto" }}>{text.length}/1000</span>

@@ -61,7 +61,7 @@ export async function replyInstagram(fd: FormData) {
 }
 
 /** The "Draft" button: returns a text for the reply box (nothing is sent or stored). Called from the client. */
-export async function draftReplyAction(threadId: string, typed: string): Promise<{ text?: string; error?: string }> {
+export async function draftReplyAction(threadId: string, typed: string, lang?: string): Promise<{ text?: string; error?: string }> {
   await inboxUser();
   const id = uuidOrNull(threadId);
   if (!id) return { error: "Unknown conversation." };
@@ -72,7 +72,7 @@ export async function draftReplyAction(threadId: string, typed: string): Promise
   ]);
   if (!t) return { error: "Unknown conversation." };
   const thread = t as Pick<ThreadRow, "channel" | "counterpart_name" | "counterpart_handle">;
-  const { text, note } = await draftReply({ channel: thread.channel, counterpart: displayName(thread), messages: ((msgs ?? []) as { direction: "in" | "out"; text: string | null; sent_at: string }[]).reverse(), typed: String(typed ?? "").slice(0, 2000) });
+  const { text, note } = await draftReply({ channel: thread.channel, counterpart: displayName(thread), messages: ((msgs ?? []) as { direction: "in" | "out"; text: string | null; sent_at: string }[]).reverse(), typed: String(typed ?? "").slice(0, 2000), lang: lang === "en" || lang === "sv" || lang === "ko" ? lang : "auto" });
   return text ? { text } : { error: `Could not write a draft (${note ?? "no answer"}).` };
 }
 
