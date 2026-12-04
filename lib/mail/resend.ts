@@ -83,13 +83,13 @@ export function parseAddress(s: string | null | undefined): { name: string | nul
 }
 
 /** Send one plain-text mail as the association. Returns the Resend id. */
-export async function sendMail(opts: { to: string; subject: string; text: string; replyTo?: string }): Promise<string> {
+export async function sendMail(opts: { to: string; subject: string; text: string; replyTo?: string; bcc?: string; headers?: Record<string, string> }): Promise<string> {
   const from = process.env.MAIL_FROM;
   if (!from) throw new Error("MAIL_FROM is not set");
   const res = await fetch(`${API}/emails`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [opts.to], subject: opts.subject, text: opts.text, reply_to: opts.replyTo ?? process.env.MAIL_REPLY_TO ?? undefined }),
+    body: JSON.stringify({ from, to: [opts.to], subject: opts.subject, text: opts.text, reply_to: opts.replyTo ?? process.env.MAIL_REPLY_TO ?? undefined, bcc: opts.bcc ? [opts.bcc] : undefined, headers: opts.headers }),
   });
   if (!res.ok) throw new Error(`Resend send → ${res.status} ${await res.text().catch(() => "")}`.trim());
   const j = (await res.json()) as { id?: string };

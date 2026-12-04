@@ -125,3 +125,26 @@ export function referencedIds(mail: ReceivedEmail): string[] {
   }
   return [...ids];
 }
+
+/** Header on every reply sent from the Inbox, so the copy that comes back through manager@ is not filed twice. */
+export const APP_REPLY_HEADER = "X-Minhwa-Inbox";
+
+/** True for the copy of a reply the app itself sent (it is already in the thread). */
+export function isAppReplyCopy(mail: ReceivedEmail): boolean {
+  return Object.keys(mail.headers ?? {}).some((k) => k.toLowerCase() === APP_REPLY_HEADER.toLowerCase());
+}
+
+/** "Question about classes" → "Re: Question about classes" (kept when it already starts with Re:/Sv:). */
+export function replySubject(subject: string | null | undefined): string {
+  const s = (subject ?? "").trim();
+  if (!s) return "Re: your message";
+  return /^(re|sv|aw)\s*:/i.test(s) ? s : `Re: ${s}`;
+}
+
+/** The address a copy of every app reply goes to, so the answer is also in the Gmail mailbox. "" turns it off. */
+export function replyCopyAddress(): string | null {
+  const v = process.env.INBOX_REPLY_COPY ?? parseAddress(process.env.MAIL_FROM).email ?? "";
+  return v.includes("@") ? v : null;
+}
+
+export const MAIL_REPLY_MAX = 8000;

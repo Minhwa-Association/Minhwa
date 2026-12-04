@@ -23,9 +23,9 @@ export async function draftReply(opts: { channel: Channel; counterpart: string; 
     toneLines(opts.tone);
   const user = `Conversation with ${opts.counterpart} (oldest first):\n${convo || "(no messages yet)"}\n\nStaff member typed:\n${opts.typed.trim() || "(nothing — write the reply)"}`;
   const { input, note } = await askTool<{ reply?: string }>({
-    system, user, maxTokens: 600,
+    system, user, maxTokens: opts.channel === "email" ? 1800 : 600,
     tool: { name: "reply_draft", description: "The reply text to put in the reply box.", input_schema: { type: "object", properties: { reply: { type: "string", description: "The reply, ready to send." } }, required: ["reply"] } },
   });
   const text = str(input?.reply);
-  return { text: text ? text.slice(0, 1000) : null, note: text ? null : (note ?? "no draft") };
+  return { text: text ? text.slice(0, opts.channel === "email" ? 8000 : 1000) : null, note: text ? null : (note ?? "no draft") };
 }

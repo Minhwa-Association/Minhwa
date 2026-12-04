@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { fetchReceivedEmail } from "@/lib/mail/resend";
 import { finishClaim, ingestInboundEmail } from "@/lib/claims-process";
-import { isReceiptMail, mailboxOf, referencedIds, toInbound } from "@/lib/comms/mail";
+import { isAppReplyCopy, isReceiptMail, mailboxOf, referencedIds, toInbound } from "@/lib/comms/mail";
 import { COMMENT_PREFIX, fetchProfile, parseComments, parseWebhook, type IgWebhook } from "@/lib/comms/instagram";
 import { classifyThread } from "@/lib/comms/classify";
 import type { InboundMessage, UpsertResult } from "@/lib/comms/types";
@@ -44,6 +44,7 @@ export async function handleReceivedMail(emailId: string): Promise<MailResult> {
 
   const mailbox = mailboxOf(mail);
   if (!mailbox) return { kind: "ignored", reason: "not for an inbox mailbox" };
+  if (isAppReplyCopy(mail)) return { kind: "ignored", reason: "copy of a reply sent from the Inbox" };
 
   // an answer in a known conversation → the same thread (by In-Reply-To / References)
   let knownKey: string | null = null;

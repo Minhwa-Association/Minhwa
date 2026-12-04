@@ -9,6 +9,8 @@ import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
 import { draftReply } from "@/lib/comms/draft";
 import { readTone } from "@/lib/comms/tone";
+import { sendMail } from "@/lib/mail/resend";
+import { APP_REPLY_HEADER, MAIL_REPLY_MAX, replyCopyAddress, replySubject } from "@/lib/comms/mail";
 import { displayName, igWindowLeftMs, STATUSES, TOPICS, type ThreadRow } from "@/lib/comms/types";
 
 /** Inbox (v19) — what a person can do on the Inbox pages. Every action: logged in + inbox access. */
@@ -65,6 +67,34 @@ export async function replyInstagram(fd: FormData) {
     message: { external_id: mid, direction: "out", from_name: me.name, from_handle: "instagram", to_handle: t.external_id, text, attachments: comment ? [{ type: "comment", url: null, name: "public reply" }] : [], sent_by: me.id, sent_at: new Date().toISOString() },
   });
   // whoever answers first becomes the person answering, so two people do not answer the same DM
+  if (!t.assigned_to) await supabase.from("comms_threads").update({ assigned_to: me.id }).eq("id", t.id);
+  refresh();
+  threadBack(fd, { ok: "sent" });
+}
+
+/** Answer a mail from the Inbox: sent as the association (Resend), threaded under their last mail, with a copy to the mailbox. */
+export async function replyMail(fd: FormData) {
+  const me = await inboxUser();
+  const threadId = s(fd, "thread_id");
+  const text = s(fd, "text").slice(0, MAIL_REPLY_MAX);
+  if (!text) threadBack(fd, { error: "Write something first." });
+  const supabase = await createClient();
+  const { data: t } = await supabase.from("comms_threads").select("id, channel, external_id, mailbox, subject, counterpart_handle, assigned_to").eq("id", threadId).single();
+  if (!t || t.channel !== "email") threadBack(fd, { error: "Not a mail conversation." });
+  const to = String(t.counterpart_handle ?? "").trim();
+  if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(to)) threadBack(fd, { error: "This conversation has no address to answer. Use Reply in Gmail." });
+  const { data: last } = await supabase.from("comms_messages").select("external_id, subject").eq("thread_id", t.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(1).maybeSingle();
+  const subject = replySubject(last?.subject ?? t.subject);
+  const headers: Record<string, string> = { [APP_REPLY_HEADER]: "reply" };
+  const ref = last?.external_id && /^<[^>]+>$/.test(last.external_id) ? last.external_id : null;
+  if (ref) { headers["In-Reply-To"] = ref; headers["References"] = ref; }
+  let id: string;
+  try { id = await sendMail({ to, subject, text, bcc: replyCopyAddress() ?? undefined, headers }); }
+  catch (e) { threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." }); }
+  await storeInbound({
+    channel: "email", external_thread_id: t.external_id, mailbox: t.mailbox, counterpart_name: null, counterpart_handle: to,
+    message: { external_id: `resend:${id || Date.now()}`, direction: "out", from_name: me.name, from_handle: null, to_handle: to, subject, text, attachments: [], sent_by: me.id, sent_at: new Date().toISOString(), raw: { resend_id: id, in_reply_to: ref } },
+  });
   if (!t.assigned_to) await supabase.from("comms_threads").update({ assigned_to: me.id }).eq("id", t.id);
   refresh();
   threadBack(fd, { ok: "sent" });
