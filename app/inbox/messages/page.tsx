@@ -7,7 +7,8 @@ import { SubmitButton } from "@/app/SubmitButton";
 import { isCommentThread } from "@/lib/comms/instagram";
 import { ago, displayName, igWindowLeftMs, leftText, STATUSES, TOPICS, type MessageRow, type TemplateRow, type ThreadRow } from "@/lib/comms/types";
 import { ChannelTag, InboxNav } from "../InboxNav";
-import { addTask, assignThread, draftReplyAction, linkThreadMember, replyInstagram, setThreadGist, setThreadStatus, setThreadTopic, summariseNow } from "../actions";
+import { MAIL_REPLY_MAX } from "@/lib/comms/mail";
+import { addTask, assignThread, draftReplyAction, linkThreadMember, replyInstagram, replyMail, setThreadGist, setThreadStatus, setThreadTopic, summariseNow } from "../actions";
 import { ReplyBox } from "./ReplyBox";
 
 type Q = { t?: string; channel?: string; status?: string; topic?: string; error?: string; ok?: string };
@@ -100,13 +101,15 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const tmpl = (templates ?? []) as TemplateRow[];
   const isComment = !!selected && isCommentThread(selected.external_id);
   const igLeft = selected?.channel === "instagram" ? (isComment ? Number.MAX_SAFE_INTEGER : igWindowLeftMs(selected.last_in_at, now)) : null;
+  // the newest mail Gmail knows (replies sent from here carry a Resend id, not a Message-ID)
+  const gmailMsg = [...messages].reverse().find((m) => /^<[^>]+>$/.test(m.external_id)) ?? null;
   const linkedMember = selected?.member_id ? M.find((m) => m.id === selected.member_id) : null;
   const unread = T.reduce((n, t) => n + (t.unread > 0 ? 1 : 0), 0);
 
   return (
     <main className="page wide">
       <div className="topbar">
-        <div><h1>Inbox</h1><div className="muted small">Instagram DMs and the association&rsquo;s mail in one place. Instagram can be answered here (within 24 h of their message) or in the Instagram app — both show up here.</div></div>
+        <div><h1>Inbox</h1><div className="muted small">Instagram DMs and the association&rsquo;s mail in one place. Instagram can be answered here (within 24 h of their message) or in the Instagram app, mail here or in Gmail.</div></div>
         <TopNav current="inbox" me={me} />
       </div>
       <div className="stack" style={{ gap: 16 }}>
@@ -173,8 +176,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                   {selected.channel === "instagram" && selected.counterpart_handle && (
                     <a href={`https://instagram.com/${selected.counterpart_handle.replace(/^@/, "")}`} target="_blank" rel="noreferrer" className="small" style={{ fontWeight: 600 }}>Open in Instagram ↗</a>
                   )}
-                  {selected.channel === "email" && messages.length > 0 && (
-                    <a href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`rfc822msgid:${messages[messages.length - 1].external_id.replace(/^<|>$/g, "")}`)}`} target="_blank" rel="noreferrer" className="small" style={{ fontWeight: 600 }}>Reply in Gmail ↗</a>
+                  {selected.channel === "email" && gmailMsg && (
+                    <a href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`rfc822msgid:${gmailMsg.external_id.replace(/^<|>$/g, "")}`)}`} target="_blank" rel="noreferrer" className="small" style={{ fontWeight: 600 }}>Reply in Gmail ↗</a>
                   )}
                 </div>
                 {selected.subject && <div className="bold">{selected.subject}</div>}
@@ -218,14 +221,12 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                     canSend={igLeft !== null && igLeft > 0}
                     cannotSendText={igLeft !== null && igLeft <= 0 ? "More than 24 h since their last message — answer from the Instagram app (button above). Your answer will still show up here." : undefined} />
                 ) : (
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <span className="muted small">Mail is answered in Gmail (button above) for now.</span>
-                    <form action={setThreadStatus}>
-                      <input type="hidden" name="thread_id" value={selected.id} />
-                      {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                      <button name="status" value="done" className="btn line">Done</button>
-                    </form>
-                  </div>
+                  <>
+                    <ReplyBox sendAction={replyMail} doneAction={setThreadStatus} draft={draftReplyAction} threadId={selected.id} templates={tmpl.filter((t) => t.channel !== "instagram")} hidden={filters}
+                      max={MAIL_REPLY_MAX} rows={8} canSend={!!selected.counterpart_handle?.includes("@")}
+                      cannotSendText={selected.counterpart_handle?.includes("@") ? undefined : "No address to answer here — use Reply in Gmail (button above)."} />
+                    <div className="muted small">Send goes to {selected.counterpart_handle ?? "them"} from the association&rsquo;s address, as plain text. A copy lands in the Gmail mailbox. For attachments, use Reply in Gmail.</div>
+                  </>
                 )}
 
                 <details>
