@@ -7,7 +7,7 @@ import { connectionStatus, igConfigured, loginConfigured } from "@/lib/comms/ins
 import { mailCheck } from "@/lib/mail/resend";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
-import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram, enableMailReceiving } from "../actions";
+import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram, enableMailReceiving, verifyMailDomains } from "../actions";
 
 type Q = { error?: string; ok?: string; check?: string };
 
@@ -17,6 +17,7 @@ function okText(q: Q): string | undefined {
     case "ig_connected": return "Instagram is connected and Meta will send DMs here. Send a new test DM to check.";
     case "ig_connected_nosub": return "Instagram is connected. Now press Turn on message delivery.";
     case "receiving": return "Asked Resend to receive mail for the inbound domain. Look at the check below, then send a new test mail.";
+    case "verifying": return "Asked Resend to check the DNS again. It can take a minute: press Check mail delivery again to see the result.";
     case "tones": return "Tone saved. New drafts use it from now on.";
     case "saved": return "Saved.";
     case "removed": return "Removed.";
@@ -148,6 +149,12 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
                 <form action={enableMailReceiving} style={{ marginTop: 6 }}>
                   <SubmitButton className="btn ink sm" pendingText="Asking Resend…">Turn on mail receiving</SubmitButton>
                   <span className="muted small"> Resend has receiving switched off for the inbound domain, so mail never reaches the app.</span>
+                </form>
+              )}
+              {mail && mail.domains.rows.some((r) => /^\s+(failed|pending|not_started|temporary_failure) ·/.test(r)) && (
+                <form action={verifyMailDomains} style={{ marginTop: 6 }}>
+                  <SubmitButton className="btn line sm" pendingText="Asking Resend…">Check DNS again</SubmitButton>
+                  <span className="muted small"> After a DNS record was fixed: asks Resend to verify the domains again.</span>
                 </form>
               )}
               {mail && (

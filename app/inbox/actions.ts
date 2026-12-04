@@ -9,7 +9,7 @@ import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
 import { draftReply } from "@/lib/comms/draft";
 import { readTone } from "@/lib/comms/tone";
-import { enableReceiving, sendMail } from "@/lib/mail/resend";
+import { enableReceiving, sendMail, verifyDomainsAgain } from "@/lib/mail/resend";
 import { APP_REPLY_HEADER, MAIL_REPLY_MAX, replyCopyAddress, replySubject } from "@/lib/comms/mail";
 import { displayName, igWindowLeftMs, STATUSES, TOPICS, type ThreadRow } from "@/lib/comms/types";
 
@@ -290,4 +290,13 @@ export async function enableMailReceiving() {
   try { await enableReceiving(domain); }
   catch (e) { go("/inbox/settings", { check: "mail", error: e instanceof Error ? e.message : "Could not change it." }); }
   go("/inbox/settings", { check: "mail", ok: "receiving" });
+}
+
+/** Settings → Connections → Mail: ask Resend to check the DNS records again — Admin or Manager. */
+export async function verifyMailDomains() {
+  const me = await inboxUser();
+  if (!hasRole(me, "admin") && !hasRole(me, "manager")) go("/inbox/settings", { error: "Only an Admin or Manager can change this." });
+  try { await verifyDomainsAgain(); }
+  catch (e) { go("/inbox/settings", { check: "mail", error: e instanceof Error ? e.message : "Could not ask Resend." }); }
+  go("/inbox/settings", { check: "mail", ok: "verifying" });
 }
