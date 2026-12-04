@@ -4,11 +4,12 @@ import { canUseInbox, hasRole } from "@/lib/roles";
 import { Notice, TopNav } from "@/app/components";
 import { SubmitButton } from "@/app/SubmitButton";
 import { connectionStatus, igConfigured, loginConfigured } from "@/lib/comms/instagram";
+import { mailCheck } from "@/lib/mail/resend";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
 import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram } from "../actions";
 
-type Q = { error?: string; ok?: string };
+type Q = { error?: string; ok?: string; check?: string };
 
 function okText(q: Q): string | undefined {
   switch (q.ok) {
@@ -37,6 +38,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
   ]);
   const igConn = await connectionStatus();
+  const mail = q.check === "mail" && (hasRole(me, "admin") || hasRole(me, "manager")) ? await mailCheck() : null;
   const { data: toneRow } = await supabase.from("settings").select("tone_posts, tone_posts_examples, tone_ig, tone_ig_examples, tone_email, tone_email_examples").eq("id", 1).maybeSingle();
   const tones = (toneRow ?? {}) as Record<string, string | null>;
   const TONES = [
@@ -138,7 +140,19 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
               )}
             </div>
             <div>Mail</div>
-            <div><div className="muted small">Google Admin → Gmail → Routing: copy mail for <span className="mono">manager@minhwa.org</span> to <span className="mono">manager@in.minhwa.org</span> (same as the receipt@ rule). Resend posts to <span className="mono">{appUrl}/api/inbound/mail</span>.</div></div>
+            <div><div className="muted small">Google Admin → Gmail → Routing: copy mail for <span className="mono">manager@minhwa.org</span> to <span className="mono">manager@in.minhwa.org</span> (same as the receipt@ rule). Resend posts to <span className="mono">{appUrl}/api/inbound/mail</span>.</div>
+              {canEdit && <div style={{ marginTop: 6 }}><a className="btn line sm" href="/inbox/settings?check=mail">Check mail delivery</a><span className="muted small"> Asks Resend what it has: domains, webhooks, the last mails it received.</span></div>}
+              {mail && (
+                <div className="stack small" style={{ gap: 6, marginTop: 8 }}>
+                  {([["Domains", mail.domains], ["Webhooks", mail.webhooks], ["Last received", mail.received]] as const).map(([title, part]) => (
+                    <div key={title}>
+                      <b>{title}</b> <span className={part.ok ? "muted" : "err-text"}>{part.note}</span>
+                      {part.rows.map((r, i) => <div key={i} className="mono" style={{ wordBreak: "break-all" }}>{r}</div>)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

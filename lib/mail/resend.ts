@@ -107,3 +107,39 @@ export function htmlToText(html: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/** One question to Resend for the delivery check: the status code and the list it answered with (or the error text). */
+async function ask(path: string): Promise<{ status: number; items: Record<string, unknown>[]; error: string | null }> {
+  try {
+    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${apiKey()}` }, cache: "no-store" });
+    const body = await res.text();
+    if (!res.ok) return { status: res.status, items: [], error: body.slice(0, 200) };
+    const j = JSON.parse(body) as { data?: Record<string, unknown>[] };
+    return { status: res.status, items: Array.isArray(j.data) ? j.data : [], error: null };
+  } catch (e) {
+    return { status: 0, items: [], error: e instanceof Error ? e.message : "failed" };
+  }
+}
+
+export type MailCheck = {
+  domains: { ok: boolean; note: string; rows: string[] };
+  webhooks: { ok: boolean; note: string; rows: string[] };
+  received: { ok: boolean; note: string; rows: string[] };
+};
+
+/**
+ * What Resend itself says about our account (asked with the app's own key): the domains, the webhooks and
+ * the latest mails it received. For the "Check mail delivery" link in Inbox → Settings. No secrets, no mail text.
+ */
+export async function mailCheck(): Promise<MailCheck> {
+  const [d, w, r] = await Promise.all([ask("/domains"), ask("/webhooks"), ask("/emails/receiving?limit=5")]);
+  const part = (x: Awaited<ReturnType<typeof ask>>, row: (i: Record<string, unknown>) => string) => ({
+    ok: !x.error, note: x.error ? `Resend answered ${x.status || "nothing"}: ${x.error}` : `${x.items.length} found`, rows: x.items.map(row),
+  });
+  const v = (o: unknown) => (typeof o === "string" ? o : JSON.stringify(o ?? null));
+  return {
+    domains: part(d, (i) => `${v(i.name)} · ${v(i.status)}${i.capabilities ? ` · ${v(i.capabilities)}` : ""}${i.capability ? ` · ${v(i.capability)}` : ""}`),
+    webhooks: part(w, (i) => `${v(i.endpoint ?? i.url)} · ${v(i.status ?? "")} · ${v(i.events ?? "")}`),
+    received: part(r, (i) => `${v(i.created_at)} · to ${v(i.to)} · ${v(i.subject).slice(0, 40)}`),
+  };
+}
