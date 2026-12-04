@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createServiceClient } from "@/lib/supabase/service";
 import type { Attachment, InboundMessage } from "@/lib/comms/types";
 
 /**
@@ -8,11 +9,19 @@ import type { Attachment, InboundMessage } from "@/lib/comms/types";
  * Plain fetch, no SDK. Env: IG_APP_SECRET (the Meta app's secret — signature) · IG_VERIFY_TOKEN (webhook
  * handshake) · IG_ACCESS_TOKEN (system-user token, does not expire) · IG_USER_ID (the Instagram
  * professional account's id). IG_GRAPH_HOST / IG_GRAPH_VERSION override the host and version.
+ *
+ * v24: Inbox → Settings → "Connect with Facebook" runs Meta's login (a configuration that also asks for the
+ * linked Facebook Page — without the Page Meta does not deliver DMs). The token from that login is kept
+ * encrypted in ig_connection and wins over IG_ACCESS_TOKEN. META_APP_ID / IG_LOGIN_CONFIG_ID are not secrets.
  */
 
 const VERSION = process.env.IG_GRAPH_VERSION || "v27.0";
 const HOST = process.env.IG_GRAPH_HOST || "graph.facebook.com";
 const API = `https://${HOST}/${VERSION}`;
+
+export const META_APP_ID = process.env.META_APP_ID || "1189823043539262";
+/** Facebook Login for Business configuration that asks for the Instagram account AND its Facebook Page. */
+export const IG_LOGIN_CONFIG_ID = process.env.IG_LOGIN_CONFIG_ID || "28919772254372244";
 
 export function igConfigured(): boolean {
   return !!(process.env.IG_ACCESS_TOKEN && process.env.IG_USER_ID);
@@ -100,16 +109,103 @@ export function parseWebhook(body: IgWebhook, ownId: string): { counterpartId: s
 
 /* ───────── Graph calls ───────── */
 
-function token(): string {
+// the token at rest: AES-256-GCM with a key made from the Meta app secret
+function sealKey(): Buffer {
+  return createHash("sha256").update(`minhwa-ig-token:${process.env.IG_APP_SECRET ?? ""}`).digest();
+}
+export function sealToken(t: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", sealKey(), iv);
+  const body = Buffer.concat([c.update(t, "utf8"), c.final()]);
+  return ["v1", iv.toString("base64url"), body.toString("base64url"), c.getAuthTag().toString("base64url")].join(".");
+}
+function openToken(sealed: string): string | null {
+  try {
+    const [v, iv, body, tag] = sealed.split(".");
+    if (v !== "v1") return null;
+    const d = createDecipheriv("aes-256-gcm", sealKey(), Buffer.from(iv, "base64url"));
+    d.setAuthTag(Buffer.from(tag, "base64url"));
+    return Buffer.concat([d.update(Buffer.from(body, "base64url")), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+export type IgConnection = { username: string | null; connected_at: string };
+
+/** When (and as which account) "Connect with Facebook" was last done. Null before that, or before migration v24. */
+export async function connectionStatus(): Promise<IgConnection | null> {
+  try {
+    const { data } = await createServiceClient().from("ig_connection").select("username, connected_at, token_enc").eq("id", 1).maybeSingle();
+    return data?.token_enc ? { username: data.username ?? null, connected_at: data.connected_at } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the token from Meta's login (replaces the one row). */
+export async function saveConnection(accessToken: string, username: string | null, memberId: string | null): Promise<void> {
+  const { error } = await createServiceClient().from("ig_connection").upsert({ id: 1, token_enc: sealToken(accessToken), username, connected_by: memberId, connected_at: new Date().toISOString() });
+  if (error) throw new Error(/ig_connection/.test(error.message) ? "The database is not ready for this yet (migration v24 has not been run)." : error.message);
+}
+
+/** The token from "Connect with Facebook" when there is one, else IG_ACCESS_TOKEN. */
+async function token(): Promise<string> {
+  try {
+    const { data } = await createServiceClient().from("ig_connection").select("token_enc").eq("id", 1).maybeSingle();
+    const t = data?.token_enc ? openToken(data.token_enc as string) : null;
+    if (t) return t;
+  } catch { /* no table yet, or no service key: fall back to the env token */ }
   const t = process.env.IG_ACCESS_TOKEN;
   if (!t) throw new Error("IG_ACCESS_TOKEN is not set");
   return t;
 }
 
+/* ───────── Connect with Facebook (Meta's login for businesses) ───────── */
+
+export function loginConfigured(): boolean {
+  return !!process.env.IG_APP_SECRET && /^\d+$/.test(IG_LOGIN_CONFIG_ID);
+}
+export function igCallbackUrl(origin: string): string { return `${origin}/api/instagram/callback`; }
+
+export function loginUrl(redirectUri: string, state: string): string {
+  const p = new URLSearchParams({ client_id: META_APP_ID, config_id: IG_LOGIN_CONFIG_ID, redirect_uri: redirectUri, response_type: "code", state });
+  return `https://www.facebook.com/dialog/oauth?${p.toString()}`;
+}
+
+/** Swap the code Meta sent back for the lasting token (server to server, with the app secret). */
+export async function exchangeCode(code: string, redirectUri: string): Promise<string> {
+  const p = new URLSearchParams({ client_id: META_APP_ID, client_secret: process.env.IG_APP_SECRET ?? "", redirect_uri: redirectUri, code });
+  const res = await fetch(`${API}/oauth/access_token?${p.toString()}`, { cache: "no-store" });
+  const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: { message?: string } };
+  if (!res.ok || !body.access_token) throw new Error(body.error?.message ? `Meta: ${body.error.message}` : `Meta token exchange → ${res.status}`);
+  return body.access_token;
+}
+
+/** The Instagram accounts that were shared in the login. */
+export async function assignedAccounts(accessToken: string): Promise<{ id: string; username: string | null }[]> {
+  const res = await fetch(`${API}/me/assigned_instagram_accounts?fields=id,username`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+  const body = (await res.json().catch(() => ({}))) as { data?: { id?: string; username?: string }[]; error?: { message?: string } };
+  if (!res.ok) throw new Error(body.error?.message ? `Meta: ${body.error.message}` : `Meta accounts → ${res.status}`);
+  return (body.data ?? []).filter((a) => a.id).map((a) => ({ id: a.id as string, username: a.username ?? null }));
+}
+
+/** The Facebook Pages that were shared in the login (Meta needs the linked Page to deliver DMs). */
+export async function assignedPages(accessToken: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${API}/me/assigned_pages?fields=id`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: unknown[] };
+    return (body.data ?? []).length;
+  } catch {
+    return null;
+  }
+}
+
 /** Name, @username and picture of an Instagram-scoped user id. Null when Meta will not tell us. */
 export async function fetchProfile(igsid: string): Promise<IgProfile | null> {
   try {
-    const res = await fetch(`${API}/${encodeURIComponent(igsid)}?fields=name,username,profile_pic&access_token=${encodeURIComponent(token())}`, { cache: "no-store" });
+    const res = await fetch(`${API}/${encodeURIComponent(igsid)}?fields=name,username,profile_pic&access_token=${encodeURIComponent(await token())}`, { cache: "no-store" });
     if (!res.ok) return null;
     const j = (await res.json()) as { name?: string; username?: string; profile_pic?: string };
     return { name: j.name ?? null, username: j.username ?? null, profile_pic: j.profile_pic ?? null };
@@ -124,7 +220,7 @@ export async function sendText(igsid: string, text: string): Promise<string> {
   if (!userId) throw new Error("IG_USER_ID is not set");
   const res = await fetch(`${API}/${encodeURIComponent(userId)}/messages`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ recipient: { id: igsid }, message: { text } }),
   });
   const body = (await res.json().catch(() => ({}))) as { message_id?: string; error?: { message?: string; code?: number } };
@@ -138,7 +234,7 @@ export async function subscribeAccount(fields = "messages"): Promise<boolean> {
   if (!userId) throw new Error("IG_USER_ID is not set");
   const res = await fetch(`${API}/${encodeURIComponent(userId)}/subscribed_apps`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/x-www-form-urlencoded" },
+    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ subscribed_fields: fields }).toString(),
   });
   const body = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
