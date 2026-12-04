@@ -48,7 +48,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
               <input type="hidden" name="post_id" value={post.id} />
               <DraftCaption initial={post.caption} />
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <SubmitButton className="btn sm" pendingText="Publishing…" formAction={publishDraft}>Publish</SubmitButton>
+                <SubmitButton className="btn ink sm" pendingText="Publishing…" formAction={publishDraft}>Publish</SubmitButton>
                 <SubmitButton className="btn line sm" pendingText="Saving…">Save</SubmitButton>
                 <button className="btn quiet sm" formAction={deletePost} style={{ marginLeft: "auto" }}>Delete draft</button>
               </div>
