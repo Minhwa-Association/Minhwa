@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseInbox, hasRole } from "@/lib/roles";
-import { sendText } from "@/lib/comms/instagram";
+import { sendText, subscribeAccount } from "@/lib/comms/instagram";
 import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
 import { draftReply } from "@/lib/comms/draft";
@@ -214,4 +214,14 @@ export async function saveInboxSettings(fd: FormData) {
   if (error) go("/inbox/settings", { error: error.message });
   refresh();
   go("/inbox/settings", { ok: "settings" });
+}
+
+/** Ask Meta to send the Instagram account's DMs to our webhook (once after connecting) — Admin or Manager. */
+export async function subscribeInstagram() {
+  const me = await inboxUser();
+  if (!hasRole(me, "admin") && !hasRole(me, "manager")) go("/inbox/settings", { error: "Admin or Manager only." });
+  let ok = false;
+  try { ok = await subscribeAccount("messages"); }
+  catch (e) { go("/inbox/settings", { error: e instanceof Error ? e.message : "Meta did not accept it." }); }
+  go("/inbox/settings", ok ? { ok: "subscribed" } : { error: "Meta did not confirm the subscription." });
 }

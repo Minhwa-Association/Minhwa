@@ -2,14 +2,17 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Attachment, InboundMessage } from "@/lib/comms/types";
 
 /**
- * Instagram — the association's account, through Meta's "Instagram API with Instagram Login".
- * Meta posts every DM to /api/inbound/instagram (webhook field "messages"); replies go back through
- * graph.instagram.com. Plain fetch, no SDK. Env: IG_APP_SECRET (signature) · IG_VERIFY_TOKEN (webhook
- * handshake) · IG_ACCESS_TOKEN (long-lived, 60 days) · IG_USER_ID (the account's id).
+ * Instagram — the association's account, through Meta's "Instagram API with Unified Login" (the only
+ * setup Meta offers apps created after autumn 2026). Meta posts every DM to /api/inbound/instagram
+ * (webhook field "messages"); replies go back through graph.facebook.com with the Instagram account's id.
+ * Plain fetch, no SDK. Env: IG_APP_SECRET (the Meta app's secret — signature) · IG_VERIFY_TOKEN (webhook
+ * handshake) · IG_ACCESS_TOKEN (system-user token, does not expire) · IG_USER_ID (the Instagram
+ * professional account's id). IG_GRAPH_HOST / IG_GRAPH_VERSION override the host and version.
  */
 
-const VERSION = process.env.IG_GRAPH_VERSION || "v21.0";
-const API = `https://graph.instagram.com/${VERSION}`;
+const VERSION = process.env.IG_GRAPH_VERSION || "v27.0";
+const HOST = process.env.IG_GRAPH_HOST || "graph.facebook.com";
+const API = `https://${HOST}/${VERSION}`;
 
 export function igConfigured(): boolean {
   return !!(process.env.IG_ACCESS_TOKEN && process.env.IG_USER_ID);
@@ -123,9 +126,16 @@ export async function sendText(igsid: string, text: string): Promise<string> {
   return body.message_id ?? `sent:${Date.now()}`;
 }
 
-/** Long-lived tokens last 60 days; refreshing before they expire gives a fresh 60. (Used by the cron in v20.) */
-export async function refreshToken(): Promise<{ access_token: string; expires_in: number }> {
-  const res = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token())}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Instagram refresh → ${res.status} ${await res.text().catch(() => "")}`.trim());
-  return (await res.json()) as { access_token: string; expires_in: number };
+/** Tell Meta to send this account's events to our webhook (once after connecting; safe to repeat). */
+export async function subscribeAccount(fields = "messages"): Promise<boolean> {
+  const userId = process.env.IG_USER_ID;
+  if (!userId) throw new Error("IG_USER_ID is not set");
+  const res = await fetch(`${API}/${encodeURIComponent(userId)}/subscribed_apps`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ subscribed_fields: fields }).toString(),
+  });
+  const body = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+  if (!res.ok) throw new Error(body.error?.message ? `Instagram: ${body.error.message}` : `Instagram subscribe → ${res.status}`);
+  return !!body.success;
 }

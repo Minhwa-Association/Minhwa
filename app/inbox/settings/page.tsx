@@ -6,12 +6,13 @@ import { SubmitButton } from "@/app/SubmitButton";
 import { igConfigured } from "@/lib/comms/instagram";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
-import { deleteTemplate, saveInboxSettings, saveTemplate } from "../actions";
+import { deleteTemplate, saveInboxSettings, saveTemplate, subscribeInstagram } from "../actions";
 
 type Q = { error?: string; ok?: string };
 
 function okText(q: Q): string | undefined {
   switch (q.ok) {
+    case "subscribed": return "Meta will now send Instagram DMs here. Send a test DM to check.";
     case "saved": return "Saved.";
     case "removed": return "Removed.";
     case "settings": return "Settings saved.";
@@ -82,7 +83,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
               <textarea name="notify_domains" rows={3} defaultValue={((settings?.notify_domains ?? []) as string[]).join("\n")} disabled={!canEdit} /></label>
             <label className="fld"><span>Keep finished conversations for (months) — the originals stay in Gmail and Instagram</span>
               <input type="number" name="inbox_retention_months" min={1} max={60} defaultValue={settings?.inbox_retention_months ?? 12} disabled={!canEdit} style={{ width: 100 }} /></label>
-            <label className="fld"><span>Instagram token expires on (the long-lived token lasts 60 days — note the date when you make one)</span>
+            <label className="fld"><span>Instagram token expires on (leave empty — the token from Meta&rsquo;s Unified login does not expire)</span>
               <input type="date" name="ig_token_expires_at" defaultValue={exp ?? ""} disabled={!canEdit} style={{ width: 180 }} /></label>
             {canEdit && <div><SubmitButton className="btn" pendingText="Saving…">Save</SubmitButton></div>}
           </form>
@@ -95,6 +96,12 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
             <div>{igConfigured() ? <span className="tag" style={{ background: "var(--green)" }}>configured</span> : <span className="tag">not configured — IG_ACCESS_TOKEN / IG_USER_ID missing in Vercel</span>}
               {daysLeft !== null && <span className={`small ${daysLeft <= 7 ? "err-text" : "muted"}`}> · token {daysLeft < 0 ? `expired ${-daysLeft} d ago` : `${daysLeft} d left`}</span>}
               <div className="muted small">Webhook URL for Meta: <span className="mono">{appUrl}/api/inbound/instagram</span> · field <span className="mono">messages</span></div>
+              {igConfigured() && canEdit && (
+                <form action={subscribeInstagram} style={{ marginTop: 6 }}>
+                  <SubmitButton className="btn line sm" pendingText="Asking Meta…">Turn on message delivery</SubmitButton>
+                  <span className="muted small"> Press once after the keys are in Vercel: tells Meta to send this account&rsquo;s DMs here.</span>
+                </form>
+              )}
             </div>
             <div>Mail</div>
             <div><div className="muted small">Google Admin → Gmail → Routing: copy mail for <span className="mono">manager@minhwa.org</span> to <span className="mono">manager@in.minhwa.org</span> (same as the receipt@ rule). Resend posts to <span className="mono">{appUrl}/api/inbound/mail</span>.</div></div>
