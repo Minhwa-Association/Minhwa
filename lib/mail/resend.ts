@@ -133,12 +133,22 @@ export type MailCheck = {
  */
 export async function mailCheck(): Promise<MailCheck> {
   const [d, w, r] = await Promise.all([ask("/domains"), ask("/webhooks"), ask("/emails/receiving?limit=5")]);
+  // each domain's DNS records as Resend sees them (name, type, status), to find the one that fails
+  const records = new Map<string, string[]>();
+  await Promise.all(d.items.map(async (i) => {
+    try {
+      const res = await fetch(`${API}/domains/${encodeURIComponent(String(i.id))}`, { headers: { Authorization: `Bearer ${apiKey()}` }, cache: "no-store" });
+      if (!res.ok) return;
+      const j = (await res.json()) as { records?: { record?: string; name?: string; type?: string; status?: string; value?: string }[] };
+      records.set(String(i.id), (j.records ?? []).map((x) => `   ${x.status ?? "?"} · ${x.record ?? ""} ${x.type ?? ""} ${x.name ?? ""}${x.type === "MX" || x.type === "CNAME" || (x.record === "SPF" && x.type === "TXT") ? ` → ${String(x.value ?? "").slice(0, 80)}` : ""}`));
+    } catch { /* the list above already tells the status */ }
+  }));
   const part = (x: Awaited<ReturnType<typeof ask>>, row: (i: Record<string, unknown>) => string) => ({
     ok: !x.error, note: x.error ? `Resend answered ${x.status || "nothing"}: ${x.error}` : `${x.items.length} found`, rows: x.items.map(row),
   });
   const v = (o: unknown) => (typeof o === "string" ? o : JSON.stringify(o ?? null));
   return {
-    domains: part(d, (i) => `${v(i.name)} · ${v(i.status)}${i.capabilities ? ` · ${v(i.capabilities)}` : ""}${i.capability ? ` · ${v(i.capability)}` : ""}`),
+    domains: { ...part(d, (i) => `${v(i.name)} · ${v(i.status)}${i.capabilities ? ` · ${v(i.capabilities)}` : ""}`), rows: d.items.flatMap((i) => [`${v(i.name)} · ${v(i.status)}${i.capabilities ? ` · ${v(i.capabilities)}` : ""}`, ...(records.get(String(i.id)) ?? [])]) },
     webhooks: part(w, (i) => `${v(i.endpoint ?? i.url)} · ${v(i.status ?? "")} · ${v(i.events ?? "")}`),
     received: part(r, (i) => `${v(i.created_at)} · to ${v(i.to)} · ${v(i.subject).slice(0, 40)}`),
   };

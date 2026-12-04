@@ -39,6 +39,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
   ]);
   const igConn = await connectionStatus();
+  const inboundDomain = (process.env.MAIL_INBOUND_DOMAIN || `in.${process.env.MAIL_DOMAIN || "minhwa.org"}`).toLowerCase();
   const mail = q.check === "mail" && (hasRole(me, "admin") || hasRole(me, "manager")) ? await mailCheck() : null;
   const { data: toneRow } = await supabase.from("settings").select("tone_posts, tone_posts_examples, tone_ig, tone_ig_examples, tone_email, tone_email_examples").eq("id", 1).maybeSingle();
   const tones = (toneRow ?? {}) as Record<string, string | null>;
@@ -143,7 +144,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
             <div>Mail</div>
             <div><div className="muted small">Google Admin → Gmail → Routing: copy mail for <span className="mono">manager@minhwa.org</span> to <span className="mono">manager@in.minhwa.org</span> (same as the receipt@ rule). Resend posts to <span className="mono">{appUrl}/api/inbound/mail</span>.</div>
               {canEdit && <div style={{ marginTop: 6 }}><a className="btn line sm" href="/inbox/settings?check=mail">Check mail delivery</a><span className="muted small"> Asks Resend what it has: domains, webhooks, the last mails it received.</span></div>}
-              {mail && mail.domains.rows.some((r) => r.includes("\"receiving\":\"disabled\"")) && (
+              {mail && mail.domains.rows.some((r) => r.startsWith(`${inboundDomain} `) && r.includes("\"receiving\":\"disabled\"")) && (
                 <form action={enableMailReceiving} style={{ marginTop: 6 }}>
                   <SubmitButton className="btn ink sm" pendingText="Asking Resend…">Turn on mail receiving</SubmitButton>
                   <span className="muted small"> Resend has receiving switched off for the inbound domain, so mail never reaches the app.</span>
@@ -154,7 +155,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
                   {([["Domains", mail.domains], ["Webhooks", mail.webhooks], ["Last received", mail.received]] as const).map(([title, part]) => (
                     <div key={title}>
                       <b>{title}</b> <span className={part.ok ? "muted" : "err-text"}>{part.note}</span>
-                      {part.rows.map((r, i) => <div key={i} className="mono" style={{ wordBreak: "break-all" }}>{r}</div>)}
+                      {part.rows.map((r, i) => <div key={i} className="mono prewrap" style={{ wordBreak: "break-all" }}>{r}</div>)}
                     </div>
                   ))}
                 </div>

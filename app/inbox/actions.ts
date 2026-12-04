@@ -90,7 +90,10 @@ export async function replyMail(fd: FormData) {
   if (ref) { headers["In-Reply-To"] = ref; headers["References"] = ref; }
   let id: string;
   try { id = await sendMail({ to, subject, text, bcc: replyCopyAddress() ?? undefined, headers }); }
-  catch (e) { threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." }); }
+  catch (e) {
+    console.error("mail reply", e instanceof Error ? e.message : e);
+    threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." });
+  }
   await storeInbound({
     channel: "email", external_thread_id: t.external_id, mailbox: t.mailbox, counterpart_name: null, counterpart_handle: to,
     message: { external_id: `resend:${id || Date.now()}`, direction: "out", from_name: me.name, from_handle: null, to_handle: to, subject, text, attachments: [], sent_by: me.id, sent_at: new Date().toISOString(), raw: { resend_id: id, in_reply_to: ref } },
