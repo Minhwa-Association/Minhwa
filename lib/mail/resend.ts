@@ -143,3 +143,24 @@ export async function mailCheck(): Promise<MailCheck> {
     received: part(r, (i) => `${v(i.created_at)} · to ${v(i.to)} · ${v(i.subject).slice(0, 40)}`),
   };
 }
+
+/**
+ * Turn on "receiving" for our inbound domain at Resend (it can be switched off there; then mail for
+ * *@in.minhwa.org is dropped and never reaches the webhook). Then ask Resend to check the DNS again.
+ */
+export async function enableReceiving(domainName: string): Promise<string> {
+  const list = await ask("/domains");
+  if (list.error) throw new Error(`Resend answered ${list.status || "nothing"}: ${list.error}`);
+  const d = list.items.find((i) => String(i.name).toLowerCase() === domainName.toLowerCase());
+  if (!d?.id) throw new Error(`Resend does not know the domain ${domainName}.`);
+  const id = encodeURIComponent(String(d.id));
+  const res = await fetch(`${API}/domains/${id}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${apiKey()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ capabilities: { receiving: "enabled" } }),
+  });
+  if (!res.ok) throw new Error(`Resend said ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  // a fresh DNS check; its result shows in "Check mail delivery"
+  await fetch(`${API}/domains/${id}/verify`, { method: "POST", headers: { Authorization: `Bearer ${apiKey()}` } }).catch(() => null);
+  return String(d.name);
+}

@@ -9,7 +9,7 @@ import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
 import { draftReply } from "@/lib/comms/draft";
 import { readTone } from "@/lib/comms/tone";
-import { sendMail } from "@/lib/mail/resend";
+import { enableReceiving, sendMail } from "@/lib/mail/resend";
 import { APP_REPLY_HEADER, MAIL_REPLY_MAX, replyCopyAddress, replySubject } from "@/lib/comms/mail";
 import { displayName, igWindowLeftMs, STATUSES, TOPICS, type ThreadRow } from "@/lib/comms/types";
 
@@ -277,4 +277,14 @@ export async function subscribeInstagram() {
   try { ok = await subscribeAccount("messages"); }
   catch (e) { go("/inbox/settings", { error: e instanceof Error ? e.message : "Meta did not accept it." }); }
   go("/inbox/settings", ok ? { ok: "subscribed" } : { error: "Meta did not confirm the subscription." });
+}
+
+/** Settings → Connections → Mail: switch on receiving for the inbound domain at Resend — Admin or Manager. */
+export async function enableMailReceiving() {
+  const me = await inboxUser();
+  if (!hasRole(me, "admin") && !hasRole(me, "manager")) go("/inbox/settings", { error: "Only an Admin or Manager can change this." });
+  const domain = (process.env.MAIL_INBOUND_DOMAIN || `in.${process.env.MAIL_DOMAIN || "minhwa.org"}`).toLowerCase();
+  try { await enableReceiving(domain); }
+  catch (e) { go("/inbox/settings", { check: "mail", error: e instanceof Error ? e.message : "Could not change it." }); }
+  go("/inbox/settings", { check: "mail", ok: "receiving" });
 }

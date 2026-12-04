@@ -7,7 +7,7 @@ import { connectionStatus, igConfigured, loginConfigured } from "@/lib/comms/ins
 import { mailCheck } from "@/lib/mail/resend";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
-import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram } from "../actions";
+import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram, enableMailReceiving } from "../actions";
 
 type Q = { error?: string; ok?: string; check?: string };
 
@@ -16,6 +16,7 @@ function okText(q: Q): string | undefined {
     case "subscribed": return "Meta will now send Instagram DMs and comments here.";
     case "ig_connected": return "Instagram is connected and Meta will send DMs here. Send a new test DM to check.";
     case "ig_connected_nosub": return "Instagram is connected. Now press Turn on message delivery.";
+    case "receiving": return "Asked Resend to receive mail for the inbound domain. Look at the check below, then send a new test mail.";
     case "tones": return "Tone saved. New drafts use it from now on.";
     case "saved": return "Saved.";
     case "removed": return "Removed.";
@@ -142,6 +143,12 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
             <div>Mail</div>
             <div><div className="muted small">Google Admin → Gmail → Routing: copy mail for <span className="mono">manager@minhwa.org</span> to <span className="mono">manager@in.minhwa.org</span> (same as the receipt@ rule). Resend posts to <span className="mono">{appUrl}/api/inbound/mail</span>.</div>
               {canEdit && <div style={{ marginTop: 6 }}><a className="btn line sm" href="/inbox/settings?check=mail">Check mail delivery</a><span className="muted small"> Asks Resend what it has: domains, webhooks, the last mails it received.</span></div>}
+              {mail && mail.domains.rows.some((r) => r.includes("\"receiving\":\"disabled\"")) && (
+                <form action={enableMailReceiving} style={{ marginTop: 6 }}>
+                  <SubmitButton className="btn ink sm" pendingText="Asking Resend…">Turn on mail receiving</SubmitButton>
+                  <span className="muted small"> Resend has receiving switched off for the inbound domain, so mail never reaches the app.</span>
+                </form>
+              )}
               {mail && (
                 <div className="stack small" style={{ gap: 6, marginTop: 8 }}>
                   {([["Domains", mail.domains], ["Webhooks", mail.webhooks], ["Last received", mail.received]] as const).map(([title, part]) => (
