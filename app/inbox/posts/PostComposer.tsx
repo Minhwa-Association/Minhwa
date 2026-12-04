@@ -150,7 +150,7 @@ export function PostComposer() {
       </div>
 
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn sm" onClick={() => void submit(true)} disabled={!!busy || !pics.length}>{busy === "publish" ? "Publishing…" : "Publish"}</button>
+        <button type="button" className="btn ink sm" onClick={() => void submit(true)} disabled={!!busy || !pics.length}>{busy === "publish" ? "Publishing…" : "Publish"}</button>
         <button type="button" className="btn line sm" onClick={() => void submit(false)} disabled={!!busy || !pics.length}>{busy === "draft" ? "Saving…" : "Save draft"}</button>
         {msg && <span className={`small ${busy ? "muted" : "err-text"}`} role="status">{msg}</span>}
       </div>

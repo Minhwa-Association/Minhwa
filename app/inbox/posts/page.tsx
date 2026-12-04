@@ -30,7 +30,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     supabase.from("ig_posts").select("*").in("status", ["draft", "failed", "publishing"]).order("created_at", { ascending: false }).limit(30),
     supabase.from("comms_threads").select("id", { count: "exact", head: true }).gt("unread", 0),
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
-    igConfigured() ? recentMedia(12) : Promise.resolve([]),
+    igConfigured() ? recentMedia(2) : Promise.resolve([]),
   ]);
   const D = (drafts ?? []) as PostRow[];
 
@@ -43,7 +43,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <div className="stack" style={{ gap: 16 }}>
         <InboxNav current="posts" counts={{ unread: unread ?? 0, suggested: suggested ?? 0 }} />
         <Notice error={q.error ?? (dErr ? "The database is not ready for posts yet (migration v25 has not been run)." : undefined)} ok={q.ok} text={okText(q)} />
-        <div><Link href="/inbox/posts/new" className="btn sm" style={{ display: "inline-flex" }}>New post</Link></div>
+        <div><Link href="/inbox/posts/new" className="btn ink sm" style={{ display: "inline-flex" }}>New post</Link></div>
 
         {D.length > 0 && (
           <div className="card stack" style={{ padding: 18 }}>
