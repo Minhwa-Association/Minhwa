@@ -15,6 +15,15 @@ export type AiAnswer<T> = { input: T | null; note: string | null };
 
 type Provider = (opts: AiAsk) => Promise<AiAnswer<Record<string, unknown>>>;
 
+/** Why the provider refused: its own short message (no keys in it), also written to the server log. */
+async function why(provider: string, res: Response): Promise<string> {
+  const body = await res.text().catch(() => "");
+  let message = "";
+  try { message = String((JSON.parse(body) as { error?: { message?: unknown } }).error?.message ?? ""); } catch { /* not JSON */ }
+  console.error("ai", provider, res.status, body.slice(0, 500));
+  return `AI (${provider}) ${res.status}${message ? `: ${message.slice(0, 200)}` : ""}`;
+}
+
 const anthropic: Provider = async (opts) => {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return { input: null, note: "ANTHROPIC_API_KEY is not set" };
@@ -30,7 +39,7 @@ const anthropic: Provider = async (opts) => {
       messages: [{ role: "user", content: [{ type: "text", text: opts.user }] }],
     }),
   });
-  if (!res.ok) return { input: null, note: `AI (anthropic) ${res.status}` };
+  if (!res.ok) return { input: null, note: await why("anthropic", res) };
   const data = (await res.json()) as { content?: { type: string; name?: string; input?: Record<string, unknown> }[] };
   const call = data.content?.find((b) => b.type === "tool_use" && b.name === opts.tool.name);
   return call?.input ? { input: call.input, note: null } : { input: null, note: "no answer" };
@@ -51,7 +60,7 @@ const openai: Provider = async (opts) => {
       tool_choice: { type: "function", function: { name: opts.tool.name } },
     }),
   });
-  if (!res.ok) return { input: null, note: `AI (openai) ${res.status}` };
+  if (!res.ok) return { input: null, note: await why("openai", res) };
   const data = (await res.json()) as { choices?: { message?: { tool_calls?: { function?: { name?: string; arguments?: string } }[] } }[] };
   const args = data.choices?.[0]?.message?.tool_calls?.find((c) => c.function?.name === opts.tool.name)?.function?.arguments;
   if (!args) return { input: null, note: "no answer" };
