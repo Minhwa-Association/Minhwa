@@ -46,7 +46,7 @@ type IgMessaging = {
   read?: { mid?: string };
   reaction?: { mid?: string; action?: string; reaction?: string; emoji?: string };
 };
-export type IgWebhook = { object?: string; entry?: { id?: string; time?: number; messaging?: IgMessaging[] }[] };
+export type IgWebhook = { object?: string; entry?: { id?: string; time?: number; messaging?: IgMessaging[]; changes?: { field?: string; value?: IgMessaging }[] }[] };
 
 export type IgProfile = { name: string | null; username: string | null; profile_pic: string | null };
 
@@ -55,7 +55,12 @@ export function parseWebhook(body: IgWebhook, ownId: string): { counterpartId: s
   const out: { counterpartId: string; message: InboundMessage }[] = [];
   if (body.object !== "instagram") return out;
   for (const entry of body.entry ?? []) {
-    for (const ev of entry.messaging ?? []) {
+    // Meta sends DMs as entry.messaging[]; some setups (and the dashboard's Test button) send entry.changes[] with field "messages"
+    const events: IgMessaging[] = [
+      ...(entry.messaging ?? []),
+      ...(entry.changes ?? []).filter((c) => c.field === "messages" && c.value).map((c) => c.value as IgMessaging),
+    ];
+    for (const ev of events) {
       const m = ev.message;
       if (!m?.mid || m.is_deleted) continue;
       const echo = !!m.is_echo || ev.sender?.id === ownId;
@@ -64,7 +69,8 @@ export function parseWebhook(body: IgWebhook, ownId: string): { counterpartId: s
       const attachments: Attachment[] = (m.attachments ?? []).map((a) => ({ type: a.type ?? "file", url: a.payload?.url ?? null, name: a.payload?.title ?? null }));
       if (m.reply_to?.story?.url) attachments.unshift({ type: "story_reply", url: m.reply_to.story.url, name: "Reply to a story" });
       const text = m.text?.trim() || (m.is_unsupported ? "(message type not supported)" : null);
-      const sentAt = new Date(ev.timestamp ?? Date.now()).toISOString();
+      const ts = Number(ev.timestamp);
+      const sentAt = new Date(Number.isFinite(ts) && ts > 0 ? (ts < 1e11 ? ts * 1000 : ts) : Date.now()).toISOString();
       out.push({
         counterpartId,
         message: {

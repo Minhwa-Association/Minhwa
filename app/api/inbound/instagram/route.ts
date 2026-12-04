@@ -29,12 +29,19 @@ export async function POST(req: Request) {
   if (!secret) return Response.json({ error: "IG_APP_SECRET is not set" }, { status: 500 });
   const raw = await req.text();
   if (!verifySignature(raw, req.headers.get("x-hub-signature-256"), secret)) {
+    console.warn("inbound instagram: signature does not match (check IG_APP_SECRET)");
     return Response.json({ error: "signature does not match" }, { status: 401 });
   }
   let body: IgWebhook;
   try { body = JSON.parse(raw); } catch { return Response.json({ error: "not JSON" }, { status: 400 }); }
   try {
     const result = await handleInstagramWebhook(body);
+    // shape only, never the message text: shows in Vercel logs whether Meta delivers and what was kept
+    console.log("inbound instagram", JSON.stringify({
+      object: body.object ?? null,
+      entries: (body.entry ?? []).map((e) => ({ id: e.id ?? null, messaging: e.messaging?.length ?? 0, changes: (e.changes ?? []).map((c) => c.field ?? null) })),
+      ...result,
+    }));
     return Response.json({ ok: true, ...result });
   } catch (e) {
     console.error("inbound instagram", e instanceof Error ? e.message : e);
