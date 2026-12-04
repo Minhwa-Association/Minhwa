@@ -6,12 +6,21 @@ import { Notice, TopNav } from "@/app/components";
 import { SubmitButton } from "@/app/SubmitButton";
 import { ago, displayName, igWindowLeftMs, leftText, STATUSES, TOPICS, type MessageRow, type TemplateRow, type ThreadRow } from "@/lib/comms/types";
 import { ChannelTag, InboxNav } from "../InboxNav";
-import { addTask, assignThread, linkThreadMember, replyInstagram, setThreadGist, setThreadStatus, setThreadTopic } from "../actions";
+import { addTask, assignThread, draftReplyAction, linkThreadMember, replyInstagram, setThreadGist, setThreadStatus, setThreadTopic, summariseNow } from "../actions";
 import { ReplyBox } from "./ReplyBox";
 
 type Q = { t?: string; channel?: string; status?: string; topic?: string; error?: string; ok?: string };
 type Member = { id: string; name: string; roles: string[] | null; inbox_access: boolean | null; email: string | null; instagram: string | null };
 type Booking = { date: string; status: string; slot: { session: string } | { session: string }[] | null };
+
+/** The list's third line: what the row needs, in a few words. */
+function rowLine(t: ThreadRow, now: number): string {
+  if (t.status === "done") return "Done";
+  if (t.status === "waiting") return "We answered";
+  if (t.channel !== "instagram") return `Waiting for us · ${ago(t.last_in_at ?? t.last_message_at, now)}`;
+  const left = igWindowLeftMs(t.last_in_at, now);
+  return left <= 0 ? "24 h passed — answer in the Instagram app" : leftText(left);
+}
 
 function okText(q: Q): string | undefined {
   switch (q.ok) {
@@ -19,11 +28,16 @@ function okText(q: Q): string | undefined {
     case "done": return "Marked done. A new message from them reopens it.";
     case "task": return "Task added.";
     case "saved": return "Saved.";
+    case "digest": return "Summary written.";
     default: return undefined;
   }
 }
 
-/** Inbox → Messages: the list on the left, one conversation on the right. (v19) */
+/** An open Instagram DM whose 24-hour reply window closes within this time is shown in red. */
+const CLOSING_SOON_MS = 3 * 60 * 60 * 1000;
+type Digest = { text: string; created_at: string };
+
+/** Inbox → Messages: a "Today" line, the list on the left, one conversation on the right. (v19, simplified in v24) */
 export default async function MessagesPage({ searchParams }: { searchParams: Promise<Q> }) {
   const me = await currentMember();
   if (!me) redirect("/login");
@@ -39,16 +53,23 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   if (q.topic && TOPICS.some((x) => x.key === q.topic)) list = list.eq("topic", q.topic);
   else if (statusFilter === "active") list = list.neq("topic", "notice");
 
-  const [{ data: threads }, { data: members }, { data: templates }, { count: suggested }] = await Promise.all([
+  const [{ data: threads }, { data: members }, { data: templates }, { count: suggested }, { data: openRows }, { count: openTasks }, { data: digestRow }] = await Promise.all([
     list,
     supabase.from("members").select("id, name, roles, inbox_access, email, instagram").eq("active", true).order("name"),
     supabase.from("comms_templates").select("*").order("sort").order("title"),
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
+    supabase.from("comms_threads").select("id, channel, last_in_at").eq("status", "open").neq("topic", "notice").limit(500),
+    supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "open"),
+    supabase.from("comms_digests").select("text, created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const T = (threads ?? []) as ThreadRow[];
   const M = (members ?? []) as Member[];
   const inboxPeople = M.filter((m) => canUseInbox(m));
   const now = Date.now();
+  const closingSoon = (t: { channel: string; last_in_at: string | null }) => { if (t.channel !== "instagram") return false; const left = igWindowLeftMs(t.last_in_at, now); return left > 0 && left <= CLOSING_SOON_MS; };
+  const openAll = (openRows ?? []) as { id: string; channel: string; last_in_at: string | null }[];
+  const closing = openAll.filter(closingSoon);
+  const D = digestRow as Digest | null;
 
   const selected = q.t ? (T.find((t) => t.id === q.t) ?? ((await supabase.from("comms_threads").select("*").eq("id", q.t).maybeSingle()).data as ThreadRow | null)) : null;
   let messages: MessageRow[] = [];
@@ -83,31 +104,38 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   return (
     <main className="page wide">
       <div className="topbar">
-        <div><h1>Inbox · Messages</h1><div className="muted small">Open = they wrote last · Waiting = we answered · Done = finished. Instagram replies go from here (within 24 h of their message); mail is answered in Gmail for now.</div></div>
+        <div><h1>Inbox</h1><div className="muted small">Instagram DMs and the association&rsquo;s mail in one place. Instagram can be answered here (within 24 h of their message) or in the Instagram app — both show up here.</div></div>
         <TopNav current="inbox" me={me} />
       </div>
       <div className="stack" style={{ gap: 16 }}>
         <InboxNav current="messages" counts={{ unread, suggested: suggested ?? 0 }} />
         <Notice error={q.error} ok={q.ok} text={okText(q)} />
 
+        <div className="card row" style={{ padding: "10px 14px", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <span className="bold">Today</span>
+          <Link href={href({ status: "open", channel: undefined, topic: undefined, t: undefined })}>{openAll.length} waiting for a reply</Link>
+          {closing.length > 0 && <Link href={href({ status: "open", channel: "instagram", topic: undefined, t: closing[0].id })} className="tag" style={{ background: "var(--red-soft)", color: "#8a1f24", fontWeight: 700 }}>{closing.length} Instagram DM{closing.length === 1 ? "" : "s"} close{closing.length === 1 ? "s" : ""} within 3 h</Link>}
+          <Link href="/inbox/tasks" className="muted">{openTasks ?? 0} task{openTasks === 1 ? "" : "s"} open</Link>
+          <details style={{ marginLeft: "auto" }}>
+            <summary className="small muted" style={{ cursor: "pointer" }}>Summary</summary>
+            <div className="stack" style={{ gap: 8, marginTop: 8, maxWidth: 640 }}>
+              {D ? <><div className="prewrap small">{D.text}</div><div className="muted small">Written {ago(D.created_at, now)}</div></> : <div className="muted small">No summary yet.</div>}
+              <form action={summariseNow} className="row" style={{ gap: 6 }}>
+                <select name="lang" defaultValue="en" className="sm" aria-label="Language"><option value="en">English</option><option value="ko">한국어</option></select>
+                <SubmitButton className="btn line sm" pendingText="Writing…">Summarise now</SubmitButton>
+              </form>
+            </div>
+          </details>
+        </div>
+
         <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-          {[["", "Active"], ["open", "Open"], ["waiting", "Waiting"], ["done", "Done"], ["all", "All"]].map(([v, l]) => (
-            <Link key={v} href={href({ status: v || undefined, t: undefined })} className={`pill ${(q.status ?? "") === v ? "active" : ""}`}>{l}</Link>
-          ))}
-          <span className="divider" />
-          {[["", "Both"], ["instagram", "Instagram"], ["email", "Mail"]].map(([v, l]) => (
+          {[["", "All"], ["instagram", "Instagram"], ["email", "Mail"]].map(([v, l]) => (
             <Link key={v} href={href({ channel: v || undefined, t: undefined })} className={`pill ${(q.channel ?? "") === v ? "active" : ""}`}>{l}</Link>
           ))}
           <span className="divider" />
-          <form method="get" action="/inbox/messages" className="row" style={{ gap: 6 }}>
-            {q.status && <input type="hidden" name="status" value={q.status} />}
-            {q.channel && <input type="hidden" name="channel" value={q.channel} />}
-            <select name="topic" defaultValue={q.topic ?? ""} className="sm" aria-label="Topic">
-              <option value="">Every topic</option>
-              {TOPICS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-            </select>
-            <button className="btn line sm">Show</button>
-          </form>
+          {[["", "Active"], ["open", "Not answered"], ["done", "Done"]].map(([v, l]) => (
+            <Link key={v} href={href({ status: v || undefined, t: undefined })} className={`pill ${(q.status ?? "") === v ? "active" : ""}`}>{l}</Link>
+          ))}
         </div>
 
         <div className={`inboxgrid ${selected ? "has-thread" : ""}`}>
@@ -122,7 +150,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                   <span className="muted small" style={{ marginLeft: "auto", whiteSpace: "nowrap" }}>{ago(t.last_message_at, now)}</span>
                 </div>
                 <div className="small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.subject ? `${t.subject} — ` : ""}{t.gist ?? t.last_preview ?? ""}</div>
-                <div className="muted small">{STATUSES.find((s) => s.key === t.status)?.label}{t.topic !== "unsorted" ? ` · ${TOPICS.find((x) => x.key === t.topic)?.label}` : ""}{t.assigned_to ? ` · ${M.find((m) => m.id === t.assigned_to)?.name ?? "assigned"}` : ""}</div>
+                <div className={`small ${t.status === "open" && closingSoon(t) ? "err-text bold" : "muted"}`}>{rowLine(t, now)} · {t.assigned_to ? (t.assigned_to === me.id ? "You" : M.find((m) => m.id === t.assigned_to)?.name ?? "assigned") : "nobody yet"}</div>
               </Link>
             ))}
           </div>
@@ -148,40 +176,16 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                 </div>
                 {selected.subject && <div className="bold">{selected.subject}</div>}
 
-                <form action={setThreadGist} className="row" style={{ gap: 6 }}>
-                  <input type="hidden" name="thread_id" value={selected.id} />
-                  {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                  <input name="gist" defaultValue={selected.gist ?? ""} placeholder="One line: what they want / where it stands" className="grow" maxLength={200} />
-                  <button className="btn line sm">Save</button>
-                </form>
-
-                <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-                  <form action={setThreadStatus} className="row" style={{ gap: 4 }}>
+                <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  {igLeft !== null && <span className="tag" style={igLeft <= CLOSING_SOON_MS ? { background: "var(--red-soft)", color: "#8a1f24", fontWeight: 700 } : undefined}>{igLeft <= 0 ? "24 h passed — answer in the Instagram app" : leftText(igLeft) + " to reply"}</span>}
+                  <form action={assignThread} className="row" style={{ gap: 4, alignItems: "center" }}>
                     <input type="hidden" name="thread_id" value={selected.id} />
                     {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                    <select name="status" defaultValue={selected.status} className="sm" aria-label="Status">{STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                    <label className="small muted" htmlFor="assigned_to">Answering</label>
+                    <select id="assigned_to" name="assigned_to" defaultValue={selected.assigned_to ?? ""} className="sm"><option value="">Nobody yet</option>{inboxPeople.map((m) => <option key={m.id} value={m.id}>{m.id === me.id ? "You" : m.name}</option>)}</select>
                     <button className="btn line sm">Set</button>
-                  </form>
-                  <form action={setThreadTopic} className="row" style={{ gap: 4 }}>
-                    <input type="hidden" name="thread_id" value={selected.id} />
-                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                    <select name="topic" defaultValue={selected.topic} className="sm" aria-label="Topic">{TOPICS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
-                    <button className="btn line sm">Set</button>
-                  </form>
-                  <form action={assignThread} className="row" style={{ gap: 4 }}>
-                    <input type="hidden" name="thread_id" value={selected.id} />
-                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                    <select name="assigned_to" defaultValue={selected.assigned_to ?? ""} className="sm" aria-label="Assigned to"><option value="">Nobody</option>{inboxPeople.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-                    <button className="btn line sm">Assign</button>
-                  </form>
-                  <form action={linkThreadMember} className="row" style={{ gap: 4 }}>
-                    <input type="hidden" name="thread_id" value={selected.id} />
-                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-                    <select name="member_id" defaultValue={selected.member_id ?? ""} className="sm" aria-label="Member"><option value="">Not a member / unknown</option>{M.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-                    <button className="btn line sm">Link</button>
                   </form>
                 </div>
-
                 {linkedMember && (
                   <div className="notice ok small">
                     Member <b>{linkedMember.name}</b>{linkedMember.email ? ` · ${linkedMember.email}` : ""}{linkedMember.instagram ? ` · @${linkedMember.instagram}` : ""}
@@ -207,15 +211,51 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                 </div>
 
                 {selected.channel === "instagram" ? (
-                  <ReplyBox action={replyInstagram} threadId={selected.id} templates={tmpl.filter((t) => t.channel !== "email")} hidden={filters}
-                    disabled={igLeft === null || igLeft <= 0}
-                    disabledText={igLeft !== null && igLeft <= 0 ? "More than 24 h since their last message — answer from the Instagram app on the phone." : undefined} />
+                  <ReplyBox sendAction={replyInstagram} doneAction={setThreadStatus} draft={draftReplyAction} threadId={selected.id} templates={tmpl.filter((t) => t.channel !== "email")} hidden={filters}
+                    canSend={igLeft !== null && igLeft > 0}
+                    cannotSendText={igLeft !== null && igLeft <= 0 ? "More than 24 h since their last message — answer from the Instagram app (button above). Your answer will still show up here." : undefined} />
                 ) : (
-                  <div className="muted small">Mail is answered in Gmail (button above) for now; the reply will show up here once sent-mail copies are on (v20).</div>
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className="muted small">Mail is answered in Gmail (button above) for now.</span>
+                    <form action={setThreadStatus}>
+                      <input type="hidden" name="thread_id" value={selected.id} />
+                      {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                      <button name="status" value="done" className="btn line">Done</button>
+                    </form>
+                  </div>
                 )}
-                {igLeft !== null && igLeft > 0 && <div className="muted small">Instagram reply window: {leftText(igLeft)}.</div>}
 
-                <div className="divider" />
+                <details>
+                  <summary className="small muted" style={{ cursor: "pointer" }}>More — note, topic, member, tasks{tasks.length > 0 ? ` (${tasks.length})` : ""}</summary>
+                  <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+                <form action={setThreadGist} className="row" style={{ gap: 6 }}>
+                  <input type="hidden" name="thread_id" value={selected.id} />
+                  {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                  <input name="gist" defaultValue={selected.gist ?? ""} placeholder="One line: what they want / where it stands" className="grow" maxLength={200} />
+                  <button className="btn line sm">Save</button>
+                </form>
+
+                <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                  <form action={setThreadStatus} className="row" style={{ gap: 4 }}>
+                    <input type="hidden" name="thread_id" value={selected.id} />
+                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                    <select name="status" defaultValue={selected.status} className="sm" aria-label="Status">{STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                    <button className="btn line sm">Set</button>
+                  </form>
+                  <form action={setThreadTopic} className="row" style={{ gap: 4 }}>
+                    <input type="hidden" name="thread_id" value={selected.id} />
+                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                    <select name="topic" defaultValue={selected.topic} className="sm" aria-label="Topic">{TOPICS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+                    <button className="btn line sm">Set</button>
+                  </form>
+                  <form action={linkThreadMember} className="row" style={{ gap: 4 }}>
+                    <input type="hidden" name="thread_id" value={selected.id} />
+                    {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                    <select name="member_id" defaultValue={selected.member_id ?? ""} className="sm" aria-label="Member"><option value="">Not a member / unknown</option>{M.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+                    <button className="btn line sm">Link</button>
+                  </form>
+                </div>
+
                 <div className="stack" style={{ gap: 6 }}>
                   <div className="muted small" style={{ fontWeight: 600 }}>Tasks from this conversation</div>
                   {tasks.map((t) => <div key={t.id} className="small">{t.status === "suggested" ? <span className="tag">suggested</span> : null} {t.title}</div>)}
@@ -228,6 +268,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                     <SubmitButton className="btn line sm" pendingText="…">Add</SubmitButton>
                   </form>
                 </div>
+                  </div>
+                </details>
               </>
             )}
           </div>

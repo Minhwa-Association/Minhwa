@@ -7,7 +7,8 @@ import { canUseInbox, hasRole } from "@/lib/roles";
 import { sendText } from "@/lib/comms/instagram";
 import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
-import { igWindowLeftMs, STATUSES, TOPICS } from "@/lib/comms/types";
+import { draftReply } from "@/lib/comms/draft";
+import { displayName, igWindowLeftMs, STATUSES, TOPICS, type ThreadRow } from "@/lib/comms/types";
 
 /** Inbox (v19) — what a person can do on the Inbox pages. Every action: logged in + inbox access. */
 
@@ -43,7 +44,7 @@ export async function replyInstagram(fd: FormData) {
   const text = s(fd, "text").slice(0, 1000);
   if (!text) threadBack(fd, { error: "Write something first." });
   const supabase = await createClient();
-  const { data: t } = await supabase.from("comms_threads").select("id, channel, external_id, last_in_at").eq("id", threadId).single();
+  const { data: t } = await supabase.from("comms_threads").select("id, channel, external_id, last_in_at, assigned_to").eq("id", threadId).single();
   if (!t || t.channel !== "instagram") threadBack(fd, { error: "Not an Instagram conversation." });
   if (igWindowLeftMs(t.last_in_at) <= 0) threadBack(fd, { error: "More than 24 hours since their last message — Instagram only lets us answer from the Instagram app now." });
   let mid: string;
@@ -53,8 +54,26 @@ export async function replyInstagram(fd: FormData) {
     channel: "instagram", external_thread_id: t.external_id, mailbox: null, counterpart_name: null, counterpart_handle: null,
     message: { external_id: mid, direction: "out", from_name: me.name, from_handle: "instagram", to_handle: t.external_id, text, attachments: [], sent_by: me.id, sent_at: new Date().toISOString() },
   });
+  // whoever answers first becomes the person answering, so two people do not answer the same DM
+  if (!t.assigned_to) await supabase.from("comms_threads").update({ assigned_to: me.id }).eq("id", t.id);
   refresh();
   threadBack(fd, { ok: "sent" });
+}
+
+/** The "Draft" button: returns a text for the reply box (nothing is sent or stored). Called from the client. */
+export async function draftReplyAction(threadId: string, typed: string): Promise<{ text?: string; error?: string }> {
+  await inboxUser();
+  const id = uuidOrNull(threadId);
+  if (!id) return { error: "Unknown conversation." };
+  const supabase = await createClient();
+  const [{ data: t }, { data: msgs }] = await Promise.all([
+    supabase.from("comms_threads").select("id, channel, counterpart_name, counterpart_handle").eq("id", id).single(),
+    supabase.from("comms_messages").select("direction, text, sent_at").eq("thread_id", id).order("sent_at", { ascending: false }).limit(12),
+  ]);
+  if (!t) return { error: "Unknown conversation." };
+  const thread = t as Pick<ThreadRow, "channel" | "counterpart_name" | "counterpart_handle">;
+  const { text, note } = await draftReply({ channel: thread.channel, counterpart: displayName(thread), messages: ((msgs ?? []) as { direction: "in" | "out"; text: string | null; sent_at: string }[]).reverse(), typed: String(typed ?? "").slice(0, 2000) });
+  return text ? { text } : { error: `Could not write a draft (${note ?? "no answer"}).` };
 }
 
 export async function setThreadStatus(fd: FormData) {
@@ -155,9 +174,9 @@ export async function summariseNow(fd: FormData) {
   const since = last?.created_at ? new Date(Math.max(new Date(last.created_at).getTime(), Date.now() - 14 * 24 * 60 * 60 * 1000)) : fallback;
   const lang = (["en", "ko", "sv"] as const).find((l) => l === s(fd, "lang")) ?? "en";
   try { await writeDigest({ since, createdBy: me.id, lang }); }
-  catch (e) { go("/inbox", { error: e instanceof Error ? e.message : "Could not write the summary." }); }
+  catch (e) { go("/inbox/messages", { error: e instanceof Error ? e.message : "Could not write the summary." }); }
   refresh();
-  go("/inbox", { ok: "digest" });
+  go("/inbox/messages", { ok: "digest" });
 }
 
 /* ───────── settings (templates · domains · retention · token date) ───────── */

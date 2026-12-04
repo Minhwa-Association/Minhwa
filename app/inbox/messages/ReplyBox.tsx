@@ -1,34 +1,54 @@
 "use client";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { SubmitButton } from "@/app/SubmitButton";
 import type { TemplateRow } from "@/lib/comms/types";
 
-/** The Instagram reply box: a textarea, the quick replies that fill it, and the send button (locked while sending). */
-export function ReplyBox({ action, threadId, templates, hidden, disabled, disabledText }: {
-  action: (fd: FormData) => void | Promise<void>;
+/**
+ * The reply box: a textarea and three buttons — Draft (the AI writes or polishes, in the language they wrote),
+ * Send, Done. Quick replies are folded under "Quick replies". Nothing is sent until a person presses Send.
+ */
+export function ReplyBox({ sendAction, doneAction, draft, threadId, templates, hidden, canSend, cannotSendText }: {
+  sendAction: (fd: FormData) => void | Promise<void>;
+  doneAction: (fd: FormData) => void | Promise<void>;
+  draft: (threadId: string, typed: string) => Promise<{ text?: string; error?: string }>;
   threadId: string;
   templates: TemplateRow[];
   hidden: Record<string, string>;
-  disabled: boolean;
-  disabledText?: string;
+  canSend: boolean;
+  cannotSendText?: string;
 }) {
   const [text, setText] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [drafting, startDraft] = useTransition();
+  const onDraft = () => startDraft(async () => {
+    setNote(null);
+    const r = await draft(threadId, text);
+    if (r.text) { setText(r.text); setNote("Draft ready — read it, change what you like, then Send."); }
+    else setNote(r.error ?? "Could not write a draft.");
+  });
   return (
-    <form action={action} className="stack" style={{ gap: 8 }}>
+    <form action={sendAction} className="stack" style={{ gap: 8 }}>
       <input type="hidden" name="thread_id" value={threadId} />
       {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-      {templates.length > 0 && (
-        <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-          {templates.map((t) => (
-            <button key={t.id} type="button" className="btn quiet sm" style={{ minHeight: 28, padding: "0 8px", fontSize: 12 }} title={t.body} onClick={() => setText((cur) => (cur ? `${cur}\n${t.body}` : t.body))}>{t.title} <span className="muted">{t.lang}</span></button>
-          ))}
-        </div>
-      )}
-      <textarea name="text" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={disabled ? (disabledText ?? "Cannot answer here") : "Write a reply…"} disabled={disabled} maxLength={1000} className="grow" />
-      <div className="row between" style={{ alignItems: "center" }}>
-        <span className="muted small">{disabled ? disabledText : `${text.length}/1000 · sent as the association's Instagram account`}</span>
-        {disabled ? <button type="button" className="btn" disabled>Cannot send</button> : <SubmitButton className="btn" pendingText="Sending…">Send</SubmitButton>}
+      <textarea name="text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write in English or Korean — or press Draft" maxLength={1000} className="grow" aria-label="Reply" />
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" className="btn line" onClick={onDraft} disabled={drafting} aria-busy={drafting}>{drafting ? "Writing…" : "Draft"}</button>
+        {canSend ? <SubmitButton className="btn" pendingText="Sending…">Send</SubmitButton> : <button type="button" className="btn" disabled title={cannotSendText}>Send</button>}
+        <button type="submit" formAction={doneAction} name="status" value="done" className="btn line" formNoValidate>Done</button>
+        <span className="muted small" style={{ marginLeft: "auto" }}>{text.length}/1000</span>
       </div>
+      {note && <div className="muted small" role="status">{note}</div>}
+      {!canSend && cannotSendText && <div className="small err-text">{cannotSendText}</div>}
+      {templates.length > 0 && (
+        <details>
+          <summary className="small muted" style={{ cursor: "pointer" }}>Quick replies</summary>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+            {templates.map((t) => (
+              <button key={t.id} type="button" className="btn quiet sm" title={t.body} onClick={() => setText((cur) => (cur ? `${cur}\n${t.body}` : t.body))}>{t.title} <span className="muted">{t.lang}</span></button>
+            ))}
+          </div>
+        </details>
+      )}
     </form>
   );
 }
