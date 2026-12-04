@@ -174,3 +174,15 @@ export async function enableReceiving(domainName: string): Promise<string> {
   await fetch(`${API}/domains/${id}/verify`, { method: "POST", headers: { Authorization: `Bearer ${apiKey()}` } }).catch(() => null);
   return String(d.name);
 }
+
+/** Ask Resend to look at the DNS of every domain again (after a record was fixed at the DNS host). */
+export async function verifyDomainsAgain(): Promise<number> {
+  const list = await ask("/domains");
+  if (list.error) throw new Error(`Resend answered ${list.status || "nothing"}: ${list.error}`);
+  let n = 0;
+  for (const d of list.items) {
+    const res = await fetch(`${API}/domains/${encodeURIComponent(String(d.id))}/verify`, { method: "POST", headers: { Authorization: `Bearer ${apiKey()}` } });
+    if (res.ok) n++;
+  }
+  return n;
+}
