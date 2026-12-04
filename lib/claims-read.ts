@@ -1,4 +1,5 @@
 import type { LedgerCategory, ReceiptReading } from "@/lib/claims";
+import { anthropicWorkspace } from "@/lib/ai";
 
 /**
  * Read a receipt with Claude: shop, date, total, VAT, what was bought, what kind of paper it is.
@@ -81,7 +82,7 @@ export async function readReceipt(input: ReadInput): Promise<{ reading: ReceiptR
 
   const res = await fetch(API, {
     method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json", ...anthropicWorkspace() },
     body: JSON.stringify({
       model: process.env.CLAUDE_MODEL || "claude-sonnet-5",
       max_tokens: 800,

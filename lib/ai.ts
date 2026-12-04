@@ -24,12 +24,18 @@ async function why(provider: string, res: Response): Promise<string> {
   return `AI (${provider}) ${res.status}${message ? `: ${message.slice(0, 200)}` : ""}`;
 }
 
+/** A key that is not tied to one workspace must say which workspace to use (ANTHROPIC_WORKSPACE_ID, not a secret). */
+export function anthropicWorkspace(): Record<string, string> {
+  const id = (process.env.ANTHROPIC_WORKSPACE_ID || "").trim();
+  return id ? { "anthropic-workspace-id": id } : {};
+}
+
 const anthropic: Provider = async (opts) => {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return { input: null, note: "ANTHROPIC_API_KEY is not set" };
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json", ...anthropicWorkspace() },
     body: JSON.stringify({
       model: process.env.CLAUDE_MODEL || "claude-sonnet-5",
       max_tokens: opts.maxTokens ?? 1200,
