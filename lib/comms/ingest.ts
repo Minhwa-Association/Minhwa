@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { fetchReceivedEmail } from "@/lib/mail/resend";
 import { finishClaim, ingestInboundEmail } from "@/lib/claims-process";
 import { isReceiptMail, mailboxOf, referencedIds, toInbound } from "@/lib/comms/mail";
-import { fetchProfile, parseWebhook, type IgWebhook } from "@/lib/comms/instagram";
+import { COMMENT_PREFIX, fetchProfile, parseComments, parseWebhook, type IgWebhook } from "@/lib/comms/instagram";
 import { classifyThread } from "@/lib/comms/classify";
 import type { InboundMessage, UpsertResult } from "@/lib/comms/types";
 
@@ -80,6 +80,36 @@ export async function handleInstagramWebhook(body: IgWebhook): Promise<{ stored:
     if (r.created) {
       stored++;
       if (message.message.direction === "in") classifyLater(r.thread_id, `ig ${message.message.external_id}`);
+    } else skipped++;
+  }
+
+  // comments under our posts: one thread per commenter ("c:<their id>"), answered publicly under the comment
+  for (const { comment: c, at } of parseComments(body)) {
+    const fromId = c.from!.id!;
+    let threadKey = `${COMMENT_PREFIX}${fromId}`;
+    let direction: "in" | "out" = "in";
+    if (fromId === ownId) {
+      // our own reply, written in the Instagram app: file it with the comment it answers
+      direction = "out";
+      if (!c.parent_id) { skipped++; continue; }
+      const { data } = await supabase.from("comms_messages").select("thread:comms_threads!comms_messages_thread_id_fkey(external_id)").eq("external_id", c.parent_id).maybeSingle();
+      const t = (data as { thread?: { external_id?: string } | { external_id?: string }[] } | null)?.thread;
+      const ext = Array.isArray(t) ? t[0]?.external_id : t?.external_id;
+      if (!ext) { skipped++; continue; }
+      threadKey = ext;
+    }
+    const r = await storeInbound({
+      channel: "instagram", external_thread_id: threadKey, mailbox: null,
+      counterpart_name: null, counterpart_handle: direction === "in" ? (c.from?.username ?? null) : null, subject: "Comment",
+      message: {
+        external_id: c.id!, direction, from_name: null, from_handle: c.from?.username ?? null, to_handle: null, text: c.text?.trim() || null,
+        attachments: c.media?.id ? [{ type: "comment", url: null, name: c.parent_id ? "reply under a comment" : "comment on a post" }] : [],
+        is_echo: direction === "out", sent_at: at, raw: { media_id: c.media?.id ?? null, parent_id: c.parent_id ?? null },
+      },
+    });
+    if (r.created) {
+      stored++;
+      if (direction === "in") classifyLater(r.thread_id, `ig comment ${c.id}`);
     } else skipped++;
   }
   return { stored, skipped };

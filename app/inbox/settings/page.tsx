@@ -6,15 +6,16 @@ import { SubmitButton } from "@/app/SubmitButton";
 import { connectionStatus, igConfigured, loginConfigured } from "@/lib/comms/instagram";
 import type { TemplateRow } from "@/lib/comms/types";
 import { InboxNav } from "../InboxNav";
-import { deleteTemplate, saveInboxSettings, saveTemplate, subscribeInstagram } from "../actions";
+import { deleteTemplate, saveInboxSettings, saveTemplate, saveTones, subscribeInstagram } from "../actions";
 
 type Q = { error?: string; ok?: string };
 
 function okText(q: Q): string | undefined {
   switch (q.ok) {
-    case "subscribed": return "Meta will now send Instagram DMs here. Send a test DM to check.";
+    case "subscribed": return "Meta will now send Instagram DMs and comments here.";
     case "ig_connected": return "Instagram is connected and Meta will send DMs here. Send a new test DM to check.";
     case "ig_connected_nosub": return "Instagram is connected. Now press Turn on message delivery.";
+    case "tones": return "Tone saved. New drafts use it from now on.";
     case "saved": return "Saved.";
     case "removed": return "Removed.";
     case "settings": return "Settings saved.";
@@ -36,6 +37,13 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
   ]);
   const igConn = await connectionStatus();
+  const { data: toneRow } = await supabase.from("settings").select("tone_posts, tone_posts_examples, tone_ig, tone_ig_examples, tone_email, tone_email_examples").eq("id", 1).maybeSingle();
+  const tones = (toneRow ?? {}) as Record<string, string | null>;
+  const TONES = [
+    { key: "tone_posts", title: "Posts", hint: "Captions written with Make English in Posts." },
+    { key: "tone_ig", title: "Instagram replies", hint: "Drafts for direct messages and for comments." },
+    { key: "tone_email", title: "E-mail replies", hint: "Drafts for mail. Put the greeting and the signature you want in the description." },
+  ];
   const T = (templates ?? []) as TemplateRow[];
   const canEdit = hasRole(me, "admin") || hasRole(me, "manager");
   const exp = settings?.ig_token_expires_at as string | null | undefined;
@@ -80,6 +88,23 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
         </div>
 
         <div className="card stack" style={{ padding: 18 }}>
+          <h2>Tone</h2>
+          <div className="muted small">How the association sounds. Each kind has its own tone: describe it in a few sentences and paste two or three texts you like as examples. Every AI draft of that kind follows it. Leave empty for a plain, neutral tone.</div>
+          <form action={saveTones} className="stack" style={{ gap: 14 }}>
+            {TONES.map((t) => (
+              <div key={t.key} className="stack" style={{ gap: 6 }}>
+                <div><b>{t.title}</b> <span className="muted small">{t.hint}</span></div>
+                <label className="fld"><span>Description</span>
+                  <textarea name={t.key} rows={3} maxLength={3000} defaultValue={tones[t.key] ?? ""} disabled={!canEdit} placeholder="For example: warm and calm, short sentences, no exclamation marks, no sales talk." /></label>
+                <label className="fld"><span>Examples</span>
+                  <textarea name={`${t.key}_examples`} rows={4} maxLength={3000} defaultValue={tones[`${t.key}_examples`] ?? ""} disabled={!canEdit} placeholder="Paste two or three texts in this tone, with an empty line between them." /></label>
+              </div>
+            ))}
+            {canEdit && <div><SubmitButton className="btn ink sm" pendingText="Saving…">Save tone</SubmitButton></div>}
+          </form>
+        </div>
+
+        <div className="card stack" style={{ padding: 18 }}>
           <h2>Sorting and keeping</h2>
           <form action={saveInboxSettings} className="stack" style={{ gap: 10 }}>
             <label className="fld"><span>Notification senders — mail from these domains is filed as &ldquo;Notification&rdquo; and folded away (one per line or comma-separated)</span>
@@ -98,7 +123,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
             <div>Instagram</div>
             <div>{igConfigured() ? <span className="tag" style={{ background: "var(--green)" }}>configured</span> : <span className="tag">not configured — IG_ACCESS_TOKEN / IG_USER_ID missing in Vercel</span>}
               {daysLeft !== null && <span className={`small ${daysLeft <= 7 ? "err-text" : "muted"}`}> · token {daysLeft < 0 ? `expired ${-daysLeft} d ago` : `${daysLeft} d left`}</span>}
-              <div className="muted small">Webhook URL for Meta: <span className="mono">{appUrl}/api/inbound/instagram</span> · field <span className="mono">messages</span></div>
+              <div className="muted small">Webhook URL for Meta: <span className="mono">{appUrl}/api/inbound/instagram</span> · fields <span className="mono">messages</span>, <span className="mono">comments</span></div>
               {canEdit && loginConfigured() && (
                 <div style={{ marginTop: 6 }}>
                   <a className="btn line sm" href="/api/instagram/connect">Connect with Facebook</a>
@@ -108,7 +133,7 @@ export default async function InboxSettingsPage({ searchParams }: { searchParams
               {igConfigured() && canEdit && (
                 <form action={subscribeInstagram} style={{ marginTop: 6 }}>
                   <SubmitButton className="btn line sm" pendingText="Asking Meta…">Turn on message delivery</SubmitButton>
-                  <span className="muted small"> Press once after the keys are in Vercel: tells Meta to send this account&rsquo;s DMs here.</span>
+                  <span className="muted small"> Press once after the keys are in Vercel: tells Meta to send this account&rsquo;s DMs and comments here.</span>
                 </form>
               )}
             </div>

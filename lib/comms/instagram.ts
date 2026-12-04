@@ -39,6 +39,8 @@ export function verifySignature(rawBody: string, header: string | null, appSecre
 /* ───────── webhook payload ───────── */
 
 type IgAttachment = { type?: string; payload?: { url?: string; title?: string } };
+/** A comment under one of our posts (webhook field "comments"). */
+export type IgComment = { id?: string; text?: string; parent_id?: string; from?: { id?: string; username?: string }; media?: { id?: string; media_product_type?: string } };
 type IgMessaging = {
   sender?: { id?: string };
   recipient?: { id?: string };
@@ -55,7 +57,27 @@ type IgMessaging = {
   read?: { mid?: string };
   reaction?: { mid?: string; action?: string; reaction?: string; emoji?: string };
 };
-export type IgWebhook = { object?: string; entry?: { id?: string; time?: number; messaging?: IgMessaging[]; changes?: { field?: string; value?: IgMessaging }[] }[] };
+export type IgWebhook = { object?: string; entry?: { id?: string; time?: number; messaging?: IgMessaging[]; changes?: { field?: string; value?: IgMessaging | IgComment }[] }[] };
+
+/** Comment threads live in the same table as DMs; their external id is "c:<commenter id>". */
+export const COMMENT_PREFIX = "c:";
+export const isCommentThread = (externalId: string | null | undefined) => !!externalId && externalId.startsWith(COMMENT_PREFIX);
+
+/** The comments in one webhook body (reactions, mentions and other fields are ignored). */
+export function parseComments(body: IgWebhook): { comment: IgComment; at: string }[] {
+  const out: { comment: IgComment; at: string }[] = [];
+  if (body.object !== "instagram") return out;
+  for (const entry of body.entry ?? []) {
+    const t = Number(entry.time);
+    const at = new Date(Number.isFinite(t) && t > 0 ? (t < 1e11 ? t * 1000 : t) : Date.now()).toISOString();
+    for (const c of entry.changes ?? []) {
+      if (c.field !== "comments" || !c.value) continue;
+      const v = c.value as IgComment;
+      if (v.id && v.from?.id) out.push({ comment: v, at });
+    }
+  }
+  return out;
+}
 
 export type IgProfile = { name: string | null; username: string | null; profile_pic: string | null };
 
@@ -228,8 +250,20 @@ export async function sendText(igsid: string, text: string): Promise<string> {
   return body.message_id ?? `sent:${Date.now()}`;
 }
 
+/** Answer a comment under one of our posts (shows publicly under that comment). Returns the new comment's id. */
+export async function replyToComment(commentId: string, text: string): Promise<string> {
+  const res = await fetch(`${API}/${encodeURIComponent(commentId)}/replies`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ message: text }).toString(),
+  });
+  const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok) throw new Error(body.error?.message ? `Instagram: ${body.error.message}` : `Instagram comment reply → ${res.status}`);
+  return body.id ?? `sent:${Date.now()}`;
+}
+
 /** Tell Meta to send this account's events to our webhook (once after connecting; safe to repeat). */
-export async function subscribeAccount(fields = "messages"): Promise<boolean> {
+export async function subscribeAccount(fields = "messages,comments"): Promise<boolean> {
   const userId = process.env.IG_USER_ID;
   if (!userId) throw new Error("IG_USER_ID is not set");
   const res = await fetch(`${API}/${encodeURIComponent(userId)}/subscribed_apps`, {
