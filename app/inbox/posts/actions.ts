@@ -6,6 +6,7 @@ import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseInbox } from "@/lib/roles";
 import { publishPost } from "@/lib/comms/instagram";
 import { polishCaption } from "@/lib/comms/caption";
+import { readTone } from "@/lib/comms/tone";
 import { CAPTION_MAX, MAX_POST_PHOTOS, POSTS_BUCKET, postPhotoUrl, SHAPES, type PostRow, type PostShape } from "@/lib/comms/posts";
 
 /** Inbox → Posts (v25). Every action: logged in + inbox access. Nothing goes to Instagram until a person presses Publish. */
@@ -26,7 +27,8 @@ export async function polishCaptionAction(typed: string, lang: string): Promise<
   await inboxUser();
   const t = String(typed ?? "").slice(0, 4000);
   if (!t.trim()) return { error: "Write something first, in Korean or English." };
-  const { text, note } = await polishCaption(t, lang === "ko" || lang === "sv" ? lang : "en");
+  const tone = await readTone(await createClient(), "posts");
+  const { text, note } = await polishCaption(t, lang === "ko" || lang === "sv" ? lang : "en", tone);
   return text ? { text } : { error: `Could not write it (${note ?? "no answer"}).` };
 }
 

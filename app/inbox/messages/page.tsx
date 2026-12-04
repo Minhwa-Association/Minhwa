@@ -4,6 +4,7 @@ import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseInbox } from "@/lib/roles";
 import { Notice, TopNav } from "@/app/components";
 import { SubmitButton } from "@/app/SubmitButton";
+import { isCommentThread } from "@/lib/comms/instagram";
 import { ago, displayName, igWindowLeftMs, leftText, STATUSES, TOPICS, type MessageRow, type TemplateRow, type ThreadRow } from "@/lib/comms/types";
 import { ChannelTag, InboxNav } from "../InboxNav";
 import { addTask, assignThread, draftReplyAction, linkThreadMember, replyInstagram, setThreadGist, setThreadStatus, setThreadTopic, summariseNow } from "../actions";
@@ -17,7 +18,7 @@ type Booking = { date: string; status: string; slot: { session: string } | { ses
 function rowLine(t: ThreadRow, now: number): string {
   if (t.status === "done") return "Done";
   if (t.status === "waiting") return "We answered";
-  if (t.channel !== "instagram") return `Waiting for us · ${ago(t.last_in_at ?? t.last_message_at, now)}`;
+  if (t.channel !== "instagram" || isCommentThread(t.external_id)) return `Waiting for us · ${ago(t.last_in_at ?? t.last_message_at, now)}`;
   const left = igWindowLeftMs(t.last_in_at, now);
   return left <= 0 ? "24 h passed — answer in the Instagram app" : leftText(left);
 }
@@ -58,7 +59,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
     supabase.from("members").select("id, name, roles, inbox_access, email, instagram").eq("active", true).order("name"),
     supabase.from("comms_templates").select("*").order("sort").order("title"),
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "suggested"),
-    supabase.from("comms_threads").select("id, channel, last_in_at").eq("status", "open").neq("topic", "notice").limit(500),
+    supabase.from("comms_threads").select("id, channel, last_in_at, external_id").eq("status", "open").neq("topic", "notice").limit(500),
     supabase.from("comms_tasks").select("id", { count: "exact", head: true }).eq("status", "open"),
     supabase.from("comms_digests").select("text, created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
@@ -66,8 +67,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const M = (members ?? []) as Member[];
   const inboxPeople = M.filter((m) => canUseInbox(m));
   const now = Date.now();
-  const closingSoon = (t: { channel: string; last_in_at: string | null }) => { if (t.channel !== "instagram") return false; const left = igWindowLeftMs(t.last_in_at, now); return left > 0 && left <= CLOSING_SOON_MS; };
-  const openAll = (openRows ?? []) as { id: string; channel: string; last_in_at: string | null }[];
+  const closingSoon = (t: { channel: string; last_in_at: string | null; external_id?: string | null }) => { if (t.channel !== "instagram" || isCommentThread(t.external_id)) return false; const left = igWindowLeftMs(t.last_in_at, now); return left > 0 && left <= CLOSING_SOON_MS; };
+  const openAll = (openRows ?? []) as { id: string; channel: string; last_in_at: string | null; external_id: string | null }[];
   const closing = openAll.filter(closingSoon);
   const D = digestRow as Digest | null;
 
@@ -97,7 +98,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
     return `/inbox/messages${s ? `?${s}` : ""}`;
   };
   const tmpl = (templates ?? []) as TemplateRow[];
-  const igLeft = selected?.channel === "instagram" ? igWindowLeftMs(selected.last_in_at, now) : null;
+  const isComment = !!selected && isCommentThread(selected.external_id);
+  const igLeft = selected?.channel === "instagram" ? (isComment ? Number.MAX_SAFE_INTEGER : igWindowLeftMs(selected.last_in_at, now)) : null;
   const linkedMember = selected?.member_id ? M.find((m) => m.id === selected.member_id) : null;
   const unread = T.reduce((n, t) => n + (t.unread > 0 ? 1 : 0), 0);
 
@@ -163,6 +165,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                   <div className="row" style={{ gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
                     <Link href={href({ t: undefined })} className="small muted" aria-label="Back to the list">← list</Link>
                     <ChannelTag channel={selected.channel} />
+                    {isComment && <span className="tag o" title="Comments under our posts. A reply from here is public, under their latest comment.">comment</span>}
                     <h2 style={{ margin: 0 }}>{displayName(selected)}</h2>
                     {selected.counterpart_handle && selected.counterpart_name && <span className="muted small">{selected.channel === "instagram" ? `@${selected.counterpart_handle.replace(/^@/, "")}` : selected.counterpart_handle}</span>}
                     {selected.mailbox && <span className="muted small">→ {selected.mailbox}@</span>}
@@ -177,7 +180,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                 {selected.subject && <div className="bold">{selected.subject}</div>}
 
                 <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                  {igLeft !== null && <span className="tag" style={igLeft <= CLOSING_SOON_MS ? { background: "var(--red-soft)", color: "#8a1f24", fontWeight: 700 } : undefined}>{igLeft <= 0 ? "24 h passed — answer in the Instagram app" : leftText(igLeft) + " to reply"}</span>}
+                  {igLeft !== null && !isComment && <span className="tag" style={igLeft <= CLOSING_SOON_MS ? { background: "var(--red-soft)", color: "#8a1f24", fontWeight: 700 } : undefined}>{igLeft <= 0 ? "24 h passed — answer in the Instagram app" : leftText(igLeft) + " to reply"}</span>}
                   <form action={assignThread} className="row" style={{ gap: 4, alignItems: "center" }}>
                     <input type="hidden" name="thread_id" value={selected.id} />
                     {Object.entries(filters).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}

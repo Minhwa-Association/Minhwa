@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient, currentMember } from "@/lib/supabase/server";
 import { canUseInbox, hasRole } from "@/lib/roles";
-import { sendText, subscribeAccount } from "@/lib/comms/instagram";
+import { isCommentThread, replyToComment, sendText, subscribeAccount } from "@/lib/comms/instagram";
 import { storeInbound } from "@/lib/comms/ingest";
 import { writeDigest } from "@/lib/comms/digest";
 import { draftReply } from "@/lib/comms/draft";
+import { readTone } from "@/lib/comms/tone";
 import { displayName, igWindowLeftMs, STATUSES, TOPICS, type ThreadRow } from "@/lib/comms/types";
 
 /** Inbox (v19) — what a person can do on the Inbox pages. Every action: logged in + inbox access. */
@@ -46,13 +47,22 @@ export async function replyInstagram(fd: FormData) {
   const supabase = await createClient();
   const { data: t } = await supabase.from("comms_threads").select("id, channel, external_id, last_in_at, assigned_to").eq("id", threadId).single();
   if (!t || t.channel !== "instagram") threadBack(fd, { error: "Not an Instagram conversation." });
-  if (igWindowLeftMs(t.last_in_at) <= 0) threadBack(fd, { error: "More than 24 hours since their last message — Instagram only lets us answer from the Instagram app now." });
+  const comment = isCommentThread(t.external_id);
   let mid: string;
-  try { mid = await sendText(t.external_id, text); }
-  catch (e) { threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." }); }
+  if (comment) {
+    // a public answer under their latest comment (no 24 h rule for comments)
+    const { data: last } = await supabase.from("comms_messages").select("external_id").eq("thread_id", t.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(1).maybeSingle();
+    if (!last?.external_id) threadBack(fd, { error: "There is no comment to answer here." });
+    try { mid = await replyToComment(last.external_id, text); }
+    catch (e) { threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." }); }
+  } else {
+    if (igWindowLeftMs(t.last_in_at) <= 0) threadBack(fd, { error: "More than 24 hours since their last message — Instagram only lets us answer from the Instagram app now." });
+    try { mid = await sendText(t.external_id, text); }
+    catch (e) { threadBack(fd, { error: e instanceof Error ? e.message : "Could not send." }); }
+  }
   await storeInbound({
     channel: "instagram", external_thread_id: t.external_id, mailbox: null, counterpart_name: null, counterpart_handle: null,
-    message: { external_id: mid, direction: "out", from_name: me.name, from_handle: "instagram", to_handle: t.external_id, text, attachments: [], sent_by: me.id, sent_at: new Date().toISOString() },
+    message: { external_id: mid, direction: "out", from_name: me.name, from_handle: "instagram", to_handle: t.external_id, text, attachments: comment ? [{ type: "comment", url: null, name: "public reply" }] : [], sent_by: me.id, sent_at: new Date().toISOString() },
   });
   // whoever answers first becomes the person answering, so two people do not answer the same DM
   if (!t.assigned_to) await supabase.from("comms_threads").update({ assigned_to: me.id }).eq("id", t.id);
@@ -67,12 +77,13 @@ export async function draftReplyAction(threadId: string, typed: string, lang?: s
   if (!id) return { error: "Unknown conversation." };
   const supabase = await createClient();
   const [{ data: t }, { data: msgs }] = await Promise.all([
-    supabase.from("comms_threads").select("id, channel, counterpart_name, counterpart_handle").eq("id", id).single(),
+    supabase.from("comms_threads").select("id, channel, external_id, counterpart_name, counterpart_handle").eq("id", id).single(),
     supabase.from("comms_messages").select("direction, text, sent_at").eq("thread_id", id).order("sent_at", { ascending: false }).limit(12),
   ]);
   if (!t) return { error: "Unknown conversation." };
-  const thread = t as Pick<ThreadRow, "channel" | "counterpart_name" | "counterpart_handle">;
-  const { text, note } = await draftReply({ channel: thread.channel, counterpart: displayName(thread), messages: ((msgs ?? []) as { direction: "in" | "out"; text: string | null; sent_at: string }[]).reverse(), typed: String(typed ?? "").slice(0, 2000), lang: lang === "en" || lang === "sv" || lang === "ko" ? lang : "auto" });
+  const thread = t as Pick<ThreadRow, "channel" | "external_id" | "counterpart_name" | "counterpart_handle">;
+  const tone = await readTone(supabase, thread.channel === "email" ? "email" : "ig");
+  const { text, note } = await draftReply({ tone, comment: isCommentThread(thread.external_id), channel: thread.channel, counterpart: displayName(thread), messages: ((msgs ?? []) as { direction: "in" | "out"; text: string | null; sent_at: string }[]).reverse(), typed: String(typed ?? "").slice(0, 2000), lang: lang === "en" || lang === "sv" || lang === "ko" ? lang : "auto" });
   return text ? { text } : { error: `Could not write a draft (${note ?? "no answer"}).` };
 }
 
@@ -214,6 +225,18 @@ export async function saveInboxSettings(fd: FormData) {
   if (error) go("/inbox/settings", { error: error.message });
   refresh();
   go("/inbox/settings", { ok: "settings" });
+}
+
+/** The three tones (posts · Instagram replies · e-mail replies): a description and examples each — Admin or Manager. */
+export async function saveTones(fd: FormData) {
+  const me = await inboxUser();
+  if (!hasRole(me, "admin") && !hasRole(me, "manager")) go("/inbox/settings", { error: "Admin or Manager only." });
+  const t = (k: string) => s(fd, k).slice(0, 3000) || null;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_inbox_tones", { p: { tone_posts: t("tone_posts"), tone_posts_examples: t("tone_posts_examples"), tone_ig: t("tone_ig"), tone_ig_examples: t("tone_ig_examples"), tone_email: t("tone_email"), tone_email_examples: t("tone_email_examples") } });
+  if (error) go("/inbox/settings", { error: /set_inbox_tones/.test(error.message) ? "The database is not ready for tones yet (migration v26 has not been run)." : error.message });
+  refresh();
+  go("/inbox/settings", { ok: "tones" });
 }
 
 /** Ask Meta to send the Instagram account's DMs to our webhook (once after connecting) — Admin or Manager. */
