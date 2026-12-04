@@ -241,3 +241,75 @@ export async function subscribeAccount(fields = "messages"): Promise<boolean> {
   if (!res.ok) throw new Error(body.error?.message ? `Instagram: ${body.error.message}` : `Instagram subscribe → ${res.status}`);
   return !!body.success;
 }
+
+/* ───────── Posts (v25): publish photos, read what is on the account ───────── */
+
+async function graphPost(path: string, params: Record<string, string>): Promise<{ id?: string }> {
+  const res = await fetch(`${API}/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params).toString(),
+  });
+  const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string; error_user_msg?: string } };
+  if (!res.ok) throw new Error(`Instagram: ${body.error?.error_user_msg ?? body.error?.message ?? res.status}`);
+  return body;
+}
+
+/** Instagram fetches and checks each picture after we hand over its address; wait until it says FINISHED. */
+async function waitReady(containerId: string): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const res = await fetch(`${API}/${encodeURIComponent(containerId)}?fields=status_code,status`, { headers: { Authorization: `Bearer ${await token()}` }, cache: "no-store" });
+    const j = (await res.json().catch(() => ({}))) as { status_code?: string; status?: string };
+    if (j.status_code === "FINISHED" || j.status_code === "PUBLISHED") return;
+    if (j.status_code === "ERROR" || j.status_code === "EXPIRED") throw new Error(`Instagram could not use a photo${j.status ? `: ${j.status}` : ""}`);
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error("Instagram is still preparing the photos. Try Publish again in a minute.");
+}
+
+/** Publish one photo, or up to ten as a carousel. imageUrls must be public JPEG addresses. */
+export async function publishPost(imageUrls: string[], caption: string): Promise<{ id: string; permalink: string | null }> {
+  const userId = process.env.IG_USER_ID;
+  if (!userId) throw new Error("IG_USER_ID is not set");
+  if (!imageUrls.length) throw new Error("A post needs at least one photo.");
+  const base = encodeURIComponent(userId);
+  let creation: string | undefined;
+  if (imageUrls.length === 1) {
+    creation = (await graphPost(`${base}/media`, { image_url: imageUrls[0], caption })).id;
+  } else {
+    const children: string[] = [];
+    for (const url of imageUrls.slice(0, 10)) {
+      const c = (await graphPost(`${base}/media`, { image_url: url, is_carousel_item: "true" })).id;
+      if (!c) throw new Error("Instagram did not take a photo.");
+      await waitReady(c);
+      children.push(c);
+    }
+    creation = (await graphPost(`${base}/media`, { media_type: "CAROUSEL", children: children.join(","), caption })).id;
+  }
+  if (!creation) throw new Error("Instagram did not prepare the post.");
+  await waitReady(creation);
+  const id = (await graphPost(`${base}/media_publish`, { creation_id: creation })).id;
+  if (!id) throw new Error("Instagram did not confirm the post.");
+  let permalink: string | null = null;
+  try {
+    const res = await fetch(`${API}/${encodeURIComponent(id)}?fields=permalink`, { headers: { Authorization: `Bearer ${await token()}` }, cache: "no-store" });
+    permalink = ((await res.json()) as { permalink?: string }).permalink ?? null;
+  } catch { /* the post is up; the link is only a convenience */ }
+  return { id, permalink };
+}
+
+export type IgMedia = { id: string; caption: string | null; media_type: string | null; picture: string | null; permalink: string | null; timestamp: string | null };
+
+/** The latest posts on the account, wherever they were made (app or phone). Empty when Meta will not tell us. */
+export async function recentMedia(limit = 12): Promise<IgMedia[]> {
+  const userId = process.env.IG_USER_ID;
+  if (!userId) return [];
+  try {
+    const res = await fetch(`${API}/${encodeURIComponent(userId)}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp&limit=${limit}`, { headers: { Authorization: `Bearer ${await token()}` }, cache: "no-store" });
+    if (!res.ok) return [];
+    const j = (await res.json()) as { data?: { id: string; caption?: string; media_type?: string; media_url?: string; thumbnail_url?: string; permalink?: string; timestamp?: string }[] };
+    return (j.data ?? []).map((m) => ({ id: m.id, caption: m.caption ?? null, media_type: m.media_type ?? null, picture: (m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url) ?? m.thumbnail_url ?? null, permalink: m.permalink ?? null, timestamp: m.timestamp ?? null }));
+  } catch {
+    return [];
+  }
+}
