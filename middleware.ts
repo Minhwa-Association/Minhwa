@@ -40,6 +40,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // api/inbound/ is called by Resend and Meta with a signature, not by a logged-in person; /privacy is public
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.json|cal/|privacy|api/inbound/).*)"],
+  // api/inbound/ is called by Resend and Meta with a signature, api/cron/ by the database's clock with its token — not by a logged-in person; /privacy is public
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.json|cal/|privacy|api/inbound/|api/cron/).*)"],
 };

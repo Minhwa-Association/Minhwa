@@ -44,6 +44,9 @@ export function PostComposer() {
   const [shape, setShape] = useState<PostShape>("portrait");
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState<null | "draft" | "publish">(null);
+  const [later, setLater] = useState(false);
+  const [day, setDay] = useState("");
+  const [time, setTime] = useState("10:00");
   const [msg, setMsg] = useState<string | null>(null);
   const drag = useRef<{ key: string; px: number; py: number; x: number; y: number; w: number; h: number } | null>(null);
   const picsRef = useRef<Pic[]>([]);
@@ -82,7 +85,9 @@ export function PostComposer() {
 
   async function submit(publish: boolean) {
     if (!pics.length) { setMsg("Add at least one photo."); return; }
-    if (publish && !window.confirm(`Publish this post on Instagram now?`)) return;
+    const schedule = publish && later ? { date: day, time } : null;
+    if (publish && later && !day) { setMsg("Choose a day and a time."); return; }
+    if (publish && !later && !window.confirm(`Publish this post on Instagram now?`)) return;
     setBusy(publish ? "publish" : "draft");
     setMsg(null);
     try {
@@ -98,11 +103,11 @@ export function PostComposer() {
         if (up.error) throw new Error(/bucket/i.test(up.error.message) ? "The photo store is not ready yet (migration v25 has not been run)." : up.error.message);
         paths.push(path);
       }
-      setMsg(publish ? "Publishing on Instagram…" : "Saving…");
-      const res = await createPost({ id, caption, photos: paths, shape, publish });
+      setMsg(schedule ? "Scheduling…" : publish ? "Publishing on Instagram…" : "Saving…");
+      const res = await createPost({ id, caption, photos: paths, shape, publish: publish && !schedule, schedule });
       if (res.error && res.id) { router.push(`/inbox/posts/${res.id}?error=${encodeURIComponent(res.error)}`); return; }
       if (res.error) throw new Error(res.error);
-      router.push(`/inbox/posts?ok=${res.ok === "published" ? "published" : "draft"}`);
+      router.push(`/inbox/posts?ok=${res.ok === "published" ? "published" : res.ok === "scheduled" ? "scheduled" : "draft"}`);
       router.refresh();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Something went wrong.");
@@ -149,8 +154,23 @@ export function PostComposer() {
         <CaptionBox value={caption} onChange={setCaption} disabled={!!busy} />
       </div>
 
+      <div className="card stack" style={{ padding: 18, gap: 10 }}>
+        <h2>When</h2>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className={`btn sm ${later ? "line" : "ink"}`} aria-pressed={!later} onClick={() => setLater(false)} disabled={!!busy}>Publish now</button>
+          <button type="button" className={`btn sm ${later ? "ink" : "line"}`} aria-pressed={later} onClick={() => setLater(true)} disabled={!!busy}>Schedule</button>
+        </div>
+        {later && (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input type="date" className="sm" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day" disabled={!!busy} />
+            <input type="time" className="sm" step={900} value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" disabled={!!busy} />
+            <span className="muted small">Stockholm time. It goes out within 15 minutes after.</span>
+          </div>
+        )}
+      </div>
+
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn ink sm" onClick={() => void submit(true)} disabled={!!busy || !pics.length}>{busy === "publish" ? "Publishing…" : "Publish"}</button>
+        <button type="button" className="btn ink sm" onClick={() => void submit(true)} disabled={!!busy || !pics.length}>{busy === "publish" ? (later ? "Scheduling…" : "Publishing…") : later ? "Schedule" : "Publish"}</button>
         <button type="button" className="btn line sm" onClick={() => void submit(false)} disabled={!!busy || !pics.length}>{busy === "draft" ? "Saving…" : "Save draft"}</button>
         {msg && <span className={`small ${busy ? "muted" : "err-text"}`} role="status">{msg}</span>}
       </div>
