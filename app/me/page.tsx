@@ -26,7 +26,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     // every live waiting-list row from today on — to know my place in each list
     supabase.from("waitlist").select("id, member_id, slot_id, date, created_at, slot:slots(id, session, start_time, end_time)")
       .eq("status", "waiting").gte("date", todayISO).order("date").order("created_at"),
-    supabase.from("settings").select("cancel_deadline_days, pass_twice_per_week, pass_max_upcoming").eq("id", 1).single(),
+    supabase.from("settings").select("cancel_deadline_hours, pass_twice_per_week, pass_max_upcoming").eq("id", 1).single(),
     supabase.from("credit_balances").select("balance, granted_this_year").eq("member_id", me.id).maybeSingle(),
     supabase.from("passes_view").select("*").eq("member_id", me.id).eq("status", "active").gte("period_end", todayISO).order("period_start"),
     supabase.rpc("pass_offer"),
@@ -96,7 +96,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   type Item = { kind: "seat"; date: string; b: (typeof list)[number] } | { kind: "wait"; date: string; w: (typeof myWaiting)[number] };
   const items: Item[] = [...list.map((b) => ({ kind: "seat" as const, date: b.date, b })), ...myWaiting.map((w) => ({ kind: "wait" as const, date: w.date, w }))]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const deadline = settings?.cancel_deadline_days ?? 1;
+  const deadline = settings?.cancel_deadline_hours ?? 6;
   const noticeText = ok === "cancelled" ? cancelledText(to, cr, later)
     : ok === "paid" && fromPass ? "Thanks — your pass works now: book seats without paying. The treasurer confirms the payment when it shows up in the bank."
     : undefined;
@@ -238,7 +238,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           );
         
         })}
-        <div className="muted small">Cancelling is free until {deadline} day{deadline === 1 ? "" : "s"} before the session — what you paid comes back as credits (1 credit = 1 kr). A seat that came to you from the waiting list can be declined any time before you pay.</div>
+        <div className="muted small">Cancelling is free until {deadline} hour{deadline === 1 ? "" : "s"} before the session starts — what you paid comes back as credits (1 credit = 1 kr). A seat that came to you from the waiting list can be declined any time before you pay.</div>
         <div className="card row between" style={{ padding: "12px 16px", flexWrap: "wrap", gap: 8 }}>
           <div className="small"><b>My payments</b><span className="muted"> · what you paid, with a receipt (kvitto) for each — open or save as PDF.</span></div>
           <Link href="/me/payments" className="btn line sm">Payments</Link>

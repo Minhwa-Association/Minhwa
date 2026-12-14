@@ -7,6 +7,7 @@ import { paymentClass } from "@/lib/payments";
 import { removedText } from "@/lib/waitlist";
 import { confirmPayment, cancelBooking, leaveWaitlist } from "@/app/actions";
 import { Chevron, LoadError, Notice, TopNav } from "@/app/components";
+import { ConfirmButton } from "@/app/ConfirmButton";
 import { loadFailed } from "@/lib/loadError";
 
 type Booking = { id: string; slot_id: string; date: string; member_id: string; created_at: string; promoted_at: string | null; pass_id: string | null; member: { name: string } | null; payment: { id: string; code: string | null; status: string } | null };
@@ -89,7 +90,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 <form action={cancelBooking}>
                   <input type="hidden" name="booking_id" value={b.id} />
                   <input type="hidden" name="back" value={back} />
-                  <button className="btn quiet sm" style={{ minHeight: 28, padding: "0 6px", fontSize: 12 }} title="Remove from this session — the seat goes to the waiting list" aria-label="Remove booking">×</button>
+                  <ConfirmButton className="btn quiet sm" style={{ minHeight: 28, padding: "0 6px", fontSize: 12 }} title="Remove from this session — the seat goes to the waiting list" ariaLabel="Remove booking"
+                    message={`Cancel ${b.member?.name ?? "this member"}'s seat on ${shortDate(parseISODate(b.date))}?\n\nWhat they paid comes back as credits and the seat goes to the waiting list. This can't be undone.`}>×</ConfirmButton>
                 </form>
               </span>
             </div>
