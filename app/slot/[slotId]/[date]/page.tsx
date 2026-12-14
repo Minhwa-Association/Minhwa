@@ -25,7 +25,7 @@ export default async function SlotPage({ params, searchParams }: {
     supabase.from("slots").select("id, weekday, session, start_time, end_time, capacity, instructor_id, whatsapp_url, instructor:members!slots_instructor_id_fkey(name)").eq("id", slotId).single(),
     supabase.from("bookings").select("id, member_id, created_at, payment_id, pass_id, promoted_at, member:members(name)").eq("slot_id", slotId).eq("date", date).eq("status", "booked").order("created_at"),
     supabase.from("waitlist").select("id, member_id, created_at, member:members(name)").eq("slot_id", slotId).eq("date", date).eq("status", "waiting").order("created_at"),
-    supabase.from("settings").select("seat_price_sek, cancel_deadline_days, pass_twice_per_week, pass_max_upcoming").eq("id", 1).single(),
+    supabase.from("settings").select("seat_price_sek, cancel_deadline_hours, pass_twice_per_week, pass_max_upcoming").eq("id", 1).single(),
     supabase.rpc("my_pass_cover", { p_date: date }),
     // v19.2: a holiday on this date (read errors ignored — the database stops a booking anyway)
     supabase.from("closures").select("session, reason").is("reopened_at", null).lte("date_from", date).gte("date_to", date).order("created_at"),
@@ -67,7 +67,7 @@ export default async function SlotPage({ params, searchParams }: {
   const left = Math.max(0, cap - taken);
   const full = taken >= cap;
   const price = settings?.seat_price_sek ?? 100;
-  const deadline = settings?.cancel_deadline_days ?? 1;
+  const deadline = settings?.cancel_deadline_hours ?? 6;
   const instructorName = (slot.instructor as unknown as { name: string } | null)?.name ?? null;
   const iTeachThis = slot.instructor_id === me.id;
   const here = `/slot/${slotId}/${date}`;
@@ -200,7 +200,7 @@ export default async function SlotPage({ params, searchParams }: {
               <button className="btn quiet">{fromWaitlistUnpaid || (mineOnPass && mine.promoted_at) ? "Decline this seat" : "Cancel my seat"}</button>
             </form>
             {mineOnPass && <div className="muted small" style={{ textAlign: "center" }}>Booked with your monthly pass — nothing to pay.</div>}
-            {!fromWaitlistUnpaid && <div className="muted small" style={{ textAlign: "center" }}>Free to cancel until {deadline} day{deadline === 1 ? "" : "s"} before{mineOnPass ? "" : " — what you paid comes back as credits"}.{queue.length > 0 ? " Your seat then goes to the waiting list." : ""}</div>}
+            {!fromWaitlistUnpaid && <div className="muted small" style={{ textAlign: "center" }}>Free to cancel until {deadline} hour{deadline === 1 ? "" : "s"} before the session starts{mineOnPass ? "" : " — what you paid comes back as credits"}.{queue.length > 0 ? " Your seat then goes to the waiting list." : ""}</div>}
           </>
         ) : myWait ? (
           <>

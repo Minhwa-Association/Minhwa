@@ -669,7 +669,7 @@ export async function updateSettings(formData: FormData) {
     swish_number: String(formData.get("swish_number")).replace(/[^0-9]/g, ""),
     swish_payee_name: String(formData.get("swish_payee_name")),
     booking_window_weeks: Number(formData.get("booking_window_weeks")),
-    cancel_deadline_days: Number(formData.get("cancel_deadline_days")),
+    cancel_deadline_hours: Math.max(0, Math.round(Number(formData.get("cancel_deadline_hours")) || 0)),
     // max_extra_seats: not used since v15 (full sessions take a waiting list) — left in the table, not in the form
     ...(formData.has("price_krw_per_sek") ? { price_krw_per_sek: Math.max(1, Math.round(Number(formData.get("price_krw_per_sek")) || 100)) } : {}),
   }).eq("id", 1);
